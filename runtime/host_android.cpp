@@ -1,0 +1,114 @@
+// Android host: the translated ARM64 code runs directly on the processor.
+#include "rt.h"
+#include <SDL.h>
+#include <android/log.h>
+#include <algorithm>
+#include <atomic>
+#include <csignal>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <jni.h>
+#include <mutex>
+#include <vector>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <time.h>
+#include <ucontext.h>
+#include <unistd.h>
+u64 g_hostcallAddr = (u64)rt_hostcall, g_trapAddr = (u64)rt_trap;
+extern int g_frames;
+extern bool g_es;
+static Recomp g_rec;
+static u8* g_codeAt; static size_t g_codeLen;
+
+void* host_reserve(u64 a, size_t n) {
+  void* p = mmap((void*)a, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | 0x100000 /* MAP_FIXED_NOREPLACE */, -1, 0);
+  if (p == MAP_FAILED || (u64)p != a) fatal("cannot place memory at %llx (%zu bytes): %s", (unsigned long long)a, n, strerror(errno));
+  return p;
+}
+void host_code(u8* p, size_t n) {
+  if (mprotect(p, n, PROT_READ | PROT_EXEC)) fatal("cannot make the translated code executable: %s", strerror(errno));
+  __builtin___clear_cache((char*)p, (char*)p + n);
+  g_codeAt = p; g_codeLen = n;
+}
+void host_run(Ctx* c, u64, const void* code, int) { ((void (*)(Ctx*, const void*))(c->codeBase + g_rec.enterOff))(c, code); }
+void rt_exit(int c) { rlog("exit after %d frames", g_frames); _exit(c); }
+
+static double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+static float g_fps;
+extern std::atomic<bool> g_paused;
+void comp_tick(int frame);
+void host_frame(SDL_Window* w) {
+  comp_tick(g_frames);
+  static double t0 = now(), last = t0, worst = 0, prev = t0;
+  static int n = 0;
+  while (g_paused) usleep(10000);  // launcher menu is open
+  double t = now(); worst = std::max(worst, t - prev); prev = t; n++;
+  if (g_frames == 1) { int x, y; SDL_GL_GetDrawableSize(w, &x, &y); rlog("first frame, %dx%d", x, y); t0 = t; }
+  if (t - last >= 1) g_fps = n / (t - last);
+  static double logged = t0;
+  if (t - last >= 1) { if (t - logged >= 5) { rlog("frame %d: %.1f fps, longest frame %.0f ms", g_frames, g_fps, worst * 1000); logged = t; } last = t; n = 0; worst = 0; }
+}
+
+// Guest address of a position in the translated code, for crash reports
+static u32 guestOf(u64 pc) {
+  if (!g_codeAt || pc < (u64)g_codeAt || pc >= (u64)g_codeAt + g_codeLen) return 0;
+  u32 off = (u32)(pc - (u64)g_codeAt), best = 0, va = 0;
+  for (auto& m : g_rec.map) if (m.second <= off && m.second >= best && m.first < Recomp::THUNKS) { best = m.second; va = m.first; }
+  return va;
+}
+static struct sigaction g_old[32];
+static void onSignal(int s, siginfo_t* i, void* u) {
+  static std::atomic<int> once{0};
+  if (once++ == 0) {
+    auto& m = ((ucontext_t*)u)->uc_mcontext;
+    u32 g = guestOf(m.pc);
+    rlog("CRASH signal %d code %d address %p pc %llx lr %llx guest code %x (called from %x)", s, i->si_code, i->si_addr, (unsigned long long)m.pc, (unsigned long long)m.regs[30], g, guestOf(m.regs[30]));
+    if (g) { std::string r; for (int k = 0; k < 29; k++) { char b[40]; snprintf(b, sizeof b, " x%d=%llx", k, (unsigned long long)m.regs[k]); r += b; } rlog("%s", r.c_str()); }
+    extern u32 g_lastImport;
+    if (g_lastImport < g_rec.imports.size()) rlog("last import %s", g_rec.imports[g_lastImport].name.c_str());
+  }
+  sigaction(s, &g_old[s], nullptr);  // run it again so that Android writes its own report
+}
+static std::string opt(int c, char** v, const char* k, const char* d = "") {
+  std::string p = std::string(k) + "=";
+  for (int i = 1; i < c; i++) if (!strncmp(v[i], p.c_str(), p.size())) return v[i] + p.size();
+  return d;
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeSetLayout(JNIEnv*, jclass, jboolean n) { cfg.nintendoLayout = n; }
+extern std::atomic<u32> g_touchButtons; extern std::atomic<int> g_touchAxis[6];
+extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeTouch(JNIEnv*, jclass, jint b, jint lx, jint ly, jint rx, jint ry, jint lt, jint rt) {
+  g_touchButtons = (u32)b; int a[6] = {lx, ly, rx, ry, lt, rt}; for (int i = 0; i < 6; i++) g_touchAxis[i] = a[i];
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
+// second screen
+extern std::atomic<bool> g_compOn; std::string comp_state(); bool comp_picture(const std::string&, int&, int&, std::vector<u8>&);
+extern std::atomic<bool> g_escape;
+extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeEscape(JNIEnv*, jclass) { g_escape = true; }
+extern "C" JNIEXPORT jstring JNICALL Java_com_rama_rf4s_GameActivity_nativeState(JNIEnv* e, jclass, jboolean on) { g_compOn = on; return e->NewStringUTF(comp_state().c_str()); }
+bool comp_art(const std::string& name, bool trim, int times, std::vector<int>& out);
+extern "C" JNIEXPORT jintArray JNICALL Java_com_rama_rf4s_GameActivity_nativePicture(JNIEnv* e, jclass, jstring n, jboolean trim, jint times) {  // see comp_art
+  const char* c = e->GetStringUTFChars(n, nullptr); std::string s = c; e->ReleaseStringUTFChars(n, c);
+  std::vector<int> o; if (!comp_art(s, trim, times, o)) return nullptr;
+  jintArray a = e->NewIntArray((jsize)o.size()); if (a) e->SetIntArrayRegion(a, 0, (jsize)o.size(), o.data());
+  return a;
+}
+extern "C" JNIEXPORT jfloat JNICALL Java_com_rama_rf4s_GameActivity_nativeFps(JNIEnv*, jclass) { return g_fps; }
+
+extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) {
+  std::string log = opt(c, v, "log");
+  if (!log.empty()) { std::string old = log + ".old"; rename(log.c_str(), old.c_str()); if (!freopen(log.c_str(), "w", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf4s", "no log file"); }
+  for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }
+  cfg.gameDir = opt(c, v, "game"); cfg.saveDir = opt(c, v, "save"); cfg.nintendoLayout = opt(c, v, "layout") == "nintendo"; cfg.trace = opt(c, v, "trace") == "1";
+  g_es = true;
+  double t = now();
+  std::string err;
+  if (!g_rec.load({cfg.gameDir + "/RF4S.exe", cfg.gameDir + "/emotedriver.dll"}, err)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", err.c_str(), nullptr); return 1; }
+  g_rec.translate();
+  rlog("translated %zu instructions in %.1f s", g_rec.st.insns, now() - t);
+  galloc(16);
+  if (!rt_start(g_rec, err)) { rlog("%s", err.c_str()); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", err.c_str(), nullptr); return 1; }
+  rt_exit(0);
+}
+void host_watch(u64, u64) {}  // PC test host only

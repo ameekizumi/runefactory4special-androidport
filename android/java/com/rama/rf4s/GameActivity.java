@@ -1,0 +1,251 @@
+package com.rama.rf4s;
+
+import android.app.ActivityOptions;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.graphics.Typeface;
+import android.hardware.display.DisplayManager;
+import android.hardware.input.InputManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.libsdl.app.SDLActivity;
+
+public final class GameActivity extends SDLActivity implements InputManager.InputDeviceListener, TouchPad.Listener {
+    static native void nativeSetLayout(boolean nintendo);
+    static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
+    static native void nativePauseGame(boolean paused);
+    static native float nativeFps();
+    static native String nativeState(boolean on);
+    static native void nativeEscape();
+    static native int[] nativePicture(String name, boolean trim, int times);
+    static GameActivity current;
+
+    private Settings set;
+    private TouchPad pad;
+    private View menu;
+    private TextView fps;
+    private SecondScreen second;
+    private boolean started;
+    private final int[] touch = new int[7];  // what the on-screen buttons hold down
+    private int tabs;  // what the second screen holds down
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
+    @Override protected String[] getArguments() {
+        File ext = getExternalFilesDir(null);
+        List<String> a = new ArrayList<>(Arrays.asList("game=" + set.game(), "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout()));
+        if (new File(ext, "trace").exists()) a.add("trace=1");
+        return a.toArray(new String[0]);
+    }
+
+    /** SDL picks an orientation from the window size, which can turn out to be portrait; this game is always landscape. */
+    @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); }
+
+    @Override protected void onCreate(Bundle b) {
+        set = new Settings(this);
+        super.onCreate(b);
+        if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
+        current = this;
+        pad = new TouchPad(this, this);
+        pad.setNintendo(set.layout().equals("nintendo"));
+        pad.setAlpha(set.opacity() / 100f);
+        addContentView(pad, new FrameLayout.LayoutParams(-1, -1));
+        fps = Ui.text(this, "", 14, 0xffffffff);
+        fps.setShadowLayer(4, 0, 0, 0xff000000); fps.setTypeface(Typeface.MONOSPACE);
+        fps.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), 0, 0);
+        addContentView(fps, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+        ((InputManager) getSystemService(INPUT_SERVICE)).registerInputDeviceListener(this, ui);
+        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displays, ui);
+        showPad();
+        ui.postDelayed(tick, 1000);
+    }
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            fps.setVisibility(set.get("fps", "off").equals("on") ? View.VISIBLE : View.GONE);
+            fps.setText(String.format("%.0f fps", nativeFps()));
+            ui.postDelayed(this, 1000);
+        }
+    };
+    // ---- second screen
+    private final DisplayManager.DisplayListener displays = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { showSecond(); }
+        @Override public void onDisplayRemoved(int id) {
+            if (second != null && second.getDisplay().getDisplayId() == id) { second.dismiss(); second = null; }
+            showSecond();
+        }
+        @Override public void onDisplayChanged(int id) { }
+    };
+    private void showSecond() {
+        if (mLayout == null) return;
+        if (!started || !set.second()) {
+            if (second != null) { second.dismiss(); second = null; }
+            SecondActivity.close();
+            return;
+        }
+        if (second != null || SecondActivity.open()) return;
+        Display d = SecondScreen.find(this, getWindowManager().getDefaultDisplay());
+        if (d == null) return;
+        try {
+            SecondScreen s = new SecondScreen(this, d);
+            s.show();
+            second = s;
+        } catch (RuntimeException e) {  // some devices only let whole activities onto their second display
+            Log.w("rf4s", "presentation refused, using an activity", e);
+            try {
+                startActivity(new Intent(this, SecondActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                    ActivityOptions.makeBasic().setLaunchDisplayId(d.getDisplayId()).toBundle());
+            } catch (RuntimeException x) { Log.w("rf4s", "no second screen", x); }
+        }
+    }
+    void tab(int button, boolean down) {
+        tabs = down ? tabs | 1 << button : tabs & ~(1 << button);
+        sendTouch();
+    }
+    private void sendTouch() { nativeTouch(touch[0] | tabs, touch[1], touch[2], touch[3], touch[4], touch[5], touch[6]); }
+    @Override protected void onStart() { super.onStart(); started = true; showSecond(); }
+    @Override protected void onStop() { started = false; showSecond(); super.onStop(); }
+
+    @Override protected void onDestroy() {
+        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
+        ui.removeCallbacksAndMessages(null);
+        ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+        if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());  // the next start needs a fresh process
+        super.onDestroy();
+    }
+
+    // ---- touch buttons: shown only while no gamepad is connected, unless chosen otherwise
+    static boolean gamepadConnected() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null || d.isVirtual() || !d.supportsSource(InputDevice.SOURCE_GAMEPAD)) continue;
+            boolean[] has = d.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B);
+            if (has[0] && has[1]) return true;
+        }
+        return false;
+    }
+    private void showPad() {
+        boolean on = set.touch().equals("on") || (set.touch().equals("auto") && !gamepadConnected());
+        if (!on && pad.getVisibility() == View.VISIBLE) pad.release();
+        pad.setVisibility(on ? View.VISIBLE : View.GONE);  // stays visible behind the menu, to see the opacity
+    }
+    @Override public void onInputDeviceAdded(int id) { showPad(); }
+    @Override public void onInputDeviceRemoved(int id) { showPad(); }
+    @Override public void onInputDeviceChanged(int id) { showPad(); }
+    @Override public void padState(int b, int lx, int ly, int rx, int ry, int lt, int rt) {
+        int[] t = {b, lx, ly, rx, ry, lt, rt};
+        System.arraycopy(t, 0, touch, 0, 7);
+        sendTouch();
+    }
+    @Override public void padMenu() { openMenu(); }
+
+    // ---- Android Back opens the menu
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        boolean back = e.getKeyCode() == KeyEvent.KEYCODE_BACK && (e.getFlags() & KeyEvent.FLAG_FALLBACK) == 0;
+        if (menu != null) {
+            if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+                if (e.getAction() == KeyEvent.ACTION_UP) closeMenu();
+                return true;
+            }
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) e = new KeyEvent(e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER);
+            return getWindow().superDispatchKeyEvent(e);
+        }
+        if (back) {
+            if (e.getAction() == KeyEvent.ACTION_UP) openMenu();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        return menu != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
+    }
+    @Override public void onBackPressed() { if (menu != null) closeMenu(); else openMenu(); }
+
+    private void openMenu() {
+        if (menu != null || pad == null) return;
+        nativePauseGame(true);
+        FrameLayout dim = new FrameLayout(this);
+        dim.setBackgroundColor(0xb0000000); dim.setClickable(true);
+        ScrollView sc = new ScrollView(this);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 24);
+        l.setPadding(p, p, p, p);
+        l.addView(Ui.text(this, "Game paused", 22, Ui.TEXT));
+        View first = Ui.button(this, "Resume", true, v -> closeMenu());
+        l.addView(first);
+        choice(l, "Button layout", "layout", new String[]{"xbox", "nintendo"}, new String[]{"Xbox", "Nintendo"});
+        choice(l, "Touch buttons", "touch", new String[]{"auto", "on", "off"}, new String[]{"Only without a gamepad", "Always", "Never"});
+        opacity(l, dim);
+        choice(l, "Second screen", "second", new String[]{"off", "on"}, new String[]{"Off", "On"});
+        choice(l, "Show frame rate", "fps", new String[]{"off", "on"}, new String[]{"Off", "On"});
+        l.addView(Ui.button(this, "Quit game (save first)", false, v -> finish()));
+        sc.addView(l); sc.setBackgroundColor(0xff16211d);
+        dim.addView(sc, new FrameLayout.LayoutParams(Ui.dp(this, 420), -1, Gravity.END));
+        addContentView(dim, new FrameLayout.LayoutParams(-1, -1));
+        menu = dim;
+        pad.release();
+        showPad();
+        first.requestFocus();
+    }
+    private void choice(LinearLayout l, String name, String key, String[] vals, String[] names) {
+        Button b = Ui.button(this, "", false, null);
+        b.setText(name + ": " + names[Math.max(0, Arrays.asList(vals).indexOf(set.get(key, vals[0])))]);
+        b.setOnClickListener(v -> {
+            int i = (Arrays.asList(vals).indexOf(set.get(key, vals[0])) + 1) % vals.length;
+            set.set(key, vals[i]);
+            b.setText(name + ": " + names[i]);
+            boolean n = set.layout().equals("nintendo");
+            nativeSetLayout(n);
+            pad.setNintendo(n);
+            showPad();
+            showSecond();
+        });
+        l.addView(b);
+    }
+    private void opacity(LinearLayout l, View dim) {
+        TextView t = Ui.text(this, "Touch button opacity: " + set.opacity() + "%", 16, Ui.TEXT);
+        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), 0, 0);
+        SeekBar s = new SeekBar(this);
+        s.setMax(18); s.setProgress(set.opacity() / 5 - 2); s.setKeyProgressIncrement(1);  // 10% to 100% in steps of 5
+        s.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 12));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
+                int o = 10 + v * 5;
+                t.setText("Touch button opacity: " + o + "%");
+                pad.setAlpha(o / 100f);
+                dim.setBackgroundColor(0x30000000);  // show the buttons as they will look
+                if (user) set.set("opacity", "" + o);
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        l.addView(t); l.addView(s);
+    }
+    private void closeMenu() {
+        if (menu == null) return;
+        ((ViewGroup) menu.getParent()).removeView(menu);
+        menu = null;
+        showPad();
+        mSurface.requestFocus();
+        nativePauseGame(false);
+    }
+}

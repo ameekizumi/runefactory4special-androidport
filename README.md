@@ -1,1 +1,147 @@
-# runefactory4special-androidport
+<p align="center">
+  <img src="docs/images/banner.png" alt="Rune Factory 4 Special, Android port with dual screen support" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/aziib/runefactory4special-androidport/releases/latest"><img src="https://img.shields.io/github/v/release/aziib/runefactory4special-androidport?style=for-the-badge&color=2f9e6e&label=Download" alt="Download"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B%20%C2%B7%20ARM64-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Android 10 or newer, ARM64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-3b7ddd?style=for-the-badge" alt="GPLv3"></a>
+  <a href="https://github.com/sponsors/aziib"><img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors"></a>
+  <a href="https://ko-fi.com/megaaziib"><img src="https://img.shields.io/badge/Donate-Ko--fi-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
+> [!NOTE]
+> **👋 This is my first recompilation project!**
+> If you enjoy it and want to help me make more recomp projects, you can [become my GitHub sponsor](https://github.com/sponsors/aziib) or [donate on Ko-fi](https://ko-fi.com/megaaziib). Thank you! 💚
+
+This is an unofficial Android port of the **PC (Steam) version of Rune Factory 4 Special**. It is not a Windows emulator such as Wine or Box64. The app translates the game's own x86-64 code to ARM64, and replaces the Windows, graphics, sound and controller parts with Android ones.
+
+> [!IMPORTANT]
+> **You need your own copy of the game.** No game data or game program is included. [Buy Rune Factory 4 Special on Steam](https://store.steampowered.com/app/1580240/Rune_Factory_4_Special/).
+
+## 🎮 Dual screen support
+
+The second screen works like the bottom screen of the Nintendo 3DS version. It is made for dual screen handhelds such as the **Retroid Pocket Duo**, **AYN Thor** and **AYANEO Pocket DS**.
+
+<p align="center">
+  <img src="docs/images/dual-screen-devices.png" alt="Illustration of the port on the Retroid Pocket Duo, AYN Thor and AYANEO Pocket DS" width="100%">
+</p>
+
+<p align="center"><sub>Real pictures from the port, placed in simple drawings of the devices. These are not photos.</sub></p>
+
+The Retroid Pocket Duo is the device used for testing. The AYN Thor and AYANEO Pocket DS use the same standard Android second display, but I have not tested them myself yet. If you own one, please [tell me how it runs](https://github.com/aziib/runefactory4special-androidport/issues).
+
+<p align="center">
+  <img src="docs/images/second-screen.png" alt="Second screen showing an item, an option and a request" width="100%">
+</p>
+
+- **Live map** with you and the townspeople on it, plus date, time, money, HP and RP
+- **Bag, notebook and Escape** as touch buttons (Escape teleports you back to town)
+- **Descriptions** of the item, option or request you have selected
+- **Dark theme with the logo** on the title screen, in videos and in cutscenes
+
+No second screen? The game plays normally on one screen.
+
+## ✨ Features
+
+- Runs from your own Steam game folder
+- Import and export saves as a zip
+- Xbox or Nintendo button layout, with matching button pictures in the game
+- Touch buttons that hide when a gamepad is connected, with adjustable opacity
+- Press Android **Back** while playing to open the port's settings
+- Optional frame rate display
+
+## 📱 Setup
+
+**You need:** an ARM64 device with Android 10 or newer and OpenGL ES 3.2, and the Steam version of the game.
+
+### 1. Copy the game to your device
+
+1. Install Rune Factory 4 Special on your PC with Steam.
+2. In Steam, right-click the game, then choose **Manage → Browse local files**.
+3. Copy the whole `Rune Factory 4 Special` folder to your device's storage or memory card. The folder must contain `RF4S.exe`, `emotedriver.dll` and the `Bundle` folder.
+
+### 2. Install the app and choose the folder
+
+1. Download the APK from the [latest release](https://github.com/aziib/runefactory4special-androidport/releases/latest) and install it. Android may ask you to allow installing from this source.
+2. Open the app and tap **Choose the PC game folder**.
+3. Allow file access when Android asks. The app reads the game straight from your folder.
+4. Tap **Choose the PC game folder** again if needed, and select the folder you copied. A checkmark shows **Game folder loaded**.
+
+### 3. Import your save (optional)
+
+1. On your PC, press <kbd>Win</kbd> + <kbd>R</kbd> and open `%APPDATA%\Rune Factory 4 Special`.
+2. Put the `.sav` files in a zip. They have names like `rf4_s00.sav` and `rf4_sys.sav`.
+3. Copy the zip to your device and tap **Import saves from a zip**.
+
+Saves with the same name are replaced, and the old ones are kept as `.bak` files. **Export saves to a zip** lets you make a backup or take your progress back to the PC.
+
+> [!WARNING]
+> Uninstalling the app can delete its saves. Export them first.
+
+### 4. Play
+
+1. Set **Button layout** to Xbox or Nintendo.
+2. On a dual screen device, turn **Second screen** on.
+3. Tap **Start game**.
+
+## 🔨 Build it yourself
+
+You need:
+
+| Tool | Version |
+| --- | --- |
+| JDK | 11 or newer (17 used) |
+| CMake and Ninja | CMake 3.20 or newer |
+| Android SDK build-tools | 36.0.0 |
+| Android SDK platform | 36 |
+| Android NDK | 28.2.13676358 |
+| Bash | Git Bash on Windows, or the normal shell on Linux and macOS |
+
+With Android's `sdkmanager` you can install the Android parts like this:
+
+```bash
+sdkmanager "build-tools;36.0.0" "platforms;android-36" "ndk;28.2.13676358"
+```
+
+Then build:
+
+```bash
+git clone https://github.com/aziib/runefactory4special-androidport
+cd runefactory4special-androidport
+export ANDROID_HOME=/path/to/android-sdk
+bash android/build.sh
+```
+
+The script downloads SDL 2.32.10 from its official release, checks it, and writes the app to `dist/rf4s-port.apk`. No game files are needed to build. I have only built it on Windows so far.
+
+The first build makes your own signing key, `android/debug.keystore`. Android does not install your build over the released APK, because the keys differ. Export your saves, uninstall the old app, then install yours.
+
+### What is in the source
+
+| Folder | What it does |
+| --- | --- |
+| `recomp/` | Reads the PC program and translates its x86-64 code to ARM64 |
+| `runtime/` | Stands in for Windows, Direct3D, sound, video and controllers |
+| `android/` | Launcher, settings, touch buttons, second screen and the build script |
+| `third_party/` | Zydis and bcdec |
+
+## 🐞 Known limits
+
+- This is an early version. Only part of the story has been tested, so keep backups of your saves.
+- The app is made for the Steam version of the game. Other versions may not work.
+- The intro video uses Android's own video decoder since 0.5. If it lags or looks wrong, please open an issue with your device name.
+
+## 💚 Support
+
+This is my first recompilation project, and I would love to make more. If you want to support that:
+
+- [Become my GitHub sponsor](https://github.com/sponsors/aziib)
+- [Donate on Ko-fi](https://ko-fi.com/megaaziib)
+- Star the repository and report problems you find
+
+## 📄 License and credits
+
+The source code of this port is under the [GNU GPL v3](LICENSE). It uses [SDL](https://www.libsdl.org/) (zlib), [Zydis](https://github.com/zyantific/zydis) (MIT) and [bcdec](https://github.com/iOrange/bcdec) (see its license file).
+
+This is a fan project. It is not made, approved or supported by Marvelous, XSEED Games or Valve. Rune Factory 4 Special, its logo, its artwork and the game pictures shown here belong to Marvelous Inc. and its licensors, and are not covered by the GPL.

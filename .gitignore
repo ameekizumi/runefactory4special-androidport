@@ -1,0 +1,18 @@
+# build output
+build/
+dist/
+# fetched by android/build.sh
+third_party/sdl2-src/
+third_party/sdl2-pc/
+# signing keys
+*.keystore
+*.jks
+# never commit game files or saves
+Rune Factory 4 Special/
+*.exe
+*.dll
+*.mbundle
+*.sav
+*.webm
+run/
+__pycache__/

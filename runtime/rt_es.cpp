@@ -1,0 +1,225 @@
+// OpenGL ES 3.2 backend: the game speaks desktop OpenGL 3.2 core with GLSL 1.50. Everything ES lacks is replaced here;
+// all other functions go straight to the driver.
+#include "rt.h"
+#include <SDL.h>
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <map>
+#include <regex>
+#include <string>
+#include <thread>
+#include <vector>
+#define BCDEC_IMPLEMENTATION
+#include "../third_party/bcdec/bcdec.h"
+#ifndef GLAPI_
+#ifdef _WIN32
+#define GLAPI_ __stdcall
+#else
+#define GLAPI_
+#endif
+#endif
+bool g_es = false;
+std::string g_shaderDump;
+typedef u32 U; typedef int I;
+#define GLP(r, n, types) static r(GLAPI_* p) types = (r(GLAPI_*) types)SDL_GL_GetProcAddress(n)
+
+static std::string esShader(std::string s, bool vertex) {
+  std::string o;
+  size_t p = 0;
+  bool fp64 = false;
+  while (p < s.size()) {  // keep every line (so that error messages match), drop the desktop version and extensions
+    size_t e = s.find('\n', p); if (e == std::string::npos) e = s.size();
+    std::string l = s.substr(p, e - p); size_t f = l.find_first_not_of(" \t");
+    if (f != std::string::npos && (l.compare(f, 8, "#version") == 0 || l.compare(f, 10, "#extension") == 0)) { if (l.find("fp64") != std::string::npos) fp64 = true; l = ""; }
+    o += l; o += '\n'; p = e + 1;
+  }
+  // ES does not convert integers to floats by itself; the size of a texture is the one place the game relies on it
+  for (p = 0; (p = o.find("textureSize(", p)) != std::string::npos;) {
+    size_t e = p + 12; int d = 1;
+    while (e < o.size() && d) { if (o[e] == '(') d++; if (o[e] == ')') d--; e++; }
+    size_t st = o.find_last_of(";{}", p); st = st == std::string::npos ? 0 : st + 1;
+    size_t iv = o.substr(st, p - st).find("ivec");
+    if (iv != std::string::npos && o.substr(st, p - st).find('(') == std::string::npos) { o.erase(st + iv, 1); p--; e--; iv = std::string::npos; }  // ivec2 size = textureSize(..) is only used in float maths
+    if (iv == std::string::npos) { o.insert(e, ")"); o.insert(p, "vec2("); p = e + 6; } else p = e;
+  }
+  // whole numbers in float maths, the only forms found in the game's shaders
+  static const std::regex r1(R"(\((\d+)( ?)([*-]))"), r2(R"((\bfloat \w+ = )(\d+)(, \w+ = )(\d+);)"), r3(R"(, 0, 1\))"), r4(R"((\bfloat \w+ = )(\d+);)");
+  o = std::regex_replace(o, r1, "($1.0$2$3"); o = std::regex_replace(o, r2, "$1$2.0$3$4.0;"); o = std::regex_replace(o, r3, ", 0.0, 1.0)"); o = std::regex_replace(o, r4, "$1$2.0;");
+  std::string h = "#version 320 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler3D;\nprecision highp samplerCube;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArray;\n";
+  if (fp64) h += "#define double float\n#define dvec2 vec2\n#define dvec3 vec3\n#define dvec4 vec4\n";
+  return h + "#line 1\n" + o;
+}
+static void GLAPI_ esShaderSource(U sh, I n, const char** src, const I* len) {
+  GLP(void, "glShaderSource", (U, I, const char**, const I*));
+  static auto pv = (void(GLAPI_*)(U, U, I*))SDL_GL_GetProcAddress("glGetShaderiv");
+  std::string s;
+  for (I i = 0; i < n; i++) s += len && len[i] >= 0 ? std::string(src[i], len[i]) : std::string(src[i]);
+  I type = 0; pv(sh, 0x8B4F, &type);
+  s = esShader(s, type == 0x8B31);
+  if (!g_shaderDump.empty()) { static int k; std::string f = g_shaderDump + "/" + std::to_string(k++) + (type == 0x8B31 ? ".vert" : ".frag"); if (FILE* h = fopen(f.c_str(), "wb")) { fwrite(s.data(), 1, s.size(), h); fclose(h); } }
+  const char* c = s.c_str(); p(sh, 1, &c, nullptr);
+}
+static bool hasExt(const char* e) {
+  static std::string all;
+  if (all.empty()) {
+    auto gs = (const char*(GLAPI_*)(U))SDL_GL_GetProcAddress("glGetString"); const char* x = gs(0x1F03);
+    all = std::string(" ") + (x ? x : "") + " ";
+    rlog("GLES driver: %s / %s", gs(0x1F01), gs(0x1F02));
+    rlog("GLES extensions:%s", all.c_str());
+  }
+  return all.find(std::string(" ") + e + " ") != std::string::npos;
+}
+static void texImage(U t, I lv, I f, I w, I h, U fm, U ty, const void* d) {
+  ((void(GLAPI_*)(U, I, I, I, I, I, U, U, const void*))SDL_GL_GetProcAddress("glTexImage2D"))(t, lv, f, w, h, 0, fm, ty, d);
+}
+static void GLAPI_ esCompressedTexImage2D(U t, I lv, U f, I w, I h, I b, I n, const void* d) {
+  GLP(void, "glCompressedTexImage2D", (U, I, U, I, I, I, I, const void*));
+  bool bc7 = f == 0x8E8C || f == 0x8E8D, s3 = f >= 0x83F0 && f <= 0x83F3;
+  static const bool hwB = hasExt("GL_EXT_texture_compression_bptc") && !getenv("RT_SOFTBC"), hwS = hasExt("GL_EXT_texture_compression_s3tc") && !getenv("RT_SOFTBC");
+  if ((!bc7 && !s3) || (bc7 && hwB) || (s3 && hwS)) { p(t, lv, f, w, h, b, n, d); return; }
+  if (!d) { texImage(t, lv, 0x8058, w, h, 0x1908, 0x1401, nullptr); return; }
+  static int count = 0; if (count++ % 100 == 0) rlog("unpacking texture %d in software: format %x, %dx%d", count, f, w, h);
+  int bw = (w + 3) / 4, bh = (h + 3) / 4, bs = f == 0x83F0 || f == 0x83F1 ? 8 : 16;
+  std::vector<u8> px((size_t)bw * bh * 64);
+  std::atomic<int> row{0};
+  auto work = [&] {
+    for (int y; (y = row++) < bh;)
+      for (int x = 0; x < bw; x++) {
+        const u8* s = (const u8*)d + ((size_t)y * bw + x) * bs; u8* o = px.data() + ((size_t)y * 4 * bw * 4 + x * 4) * 4;
+        if (bc7) bcdec_bc7(s, o, bw * 16); else if (bs == 8) bcdec_bc1(s, o, bw * 16); else if (f == 0x83F2) bcdec_bc2(s, o, bw * 16); else bcdec_bc3(s, o, bw * 16);
+      }
+  };
+  std::vector<std::thread> th;
+  if (bw * bh > 4096) for (int i = 0; i < 3; i++) th.emplace_back(work);
+  work();
+  for (auto& x : th) x.join();
+  if (w != bw * 4) for (int y = 1; y < h; y++) memmove(&px[(size_t)y * w * 4], &px[(size_t)y * bw * 16], w * 4);
+  static auto ps = (void(GLAPI_*)(U, I))SDL_GL_GetProcAddress("glPixelStorei"); static auto gi = (void(GLAPI_*)(U, I*))SDL_GL_GetProcAddress("glGetIntegerv");
+  I al = 4, rl = 0; gi(0x0CF5, &al); gi(0x0CF2, &rl); ps(0x0CF5, 4); ps(0x0CF2, 0);
+  texImage(t, lv, 0x8058, w, h, 0x1908, 0x1401, px.data());
+  ps(0x0CF5, al); ps(0x0CF2, rl);
+}
+// 16-bit pixels to RGBA8. ES has no 1_5_5_5_REV (used by most monsters and some heads), and one path for all keeps them alike.
+static u8 x5(u32 v) { v &= 31; return (u8)(v << 3 | v >> 2); }
+static u8 x4(u32 v) { return (u8)((v & 15) * 17); }
+bool unpack16(U ty, bool bgra, size_t n, const u8* d, u8* o) {
+  for (size_t i = 0; i < n; i++, o += 4) {
+    u16 v; memcpy(&v, d + i * 2, 2);
+    switch (ty) {
+      case 0x8034: o[0] = x5(v >> 11); o[1] = x5(v >> 6); o[2] = x5(v >> 1); o[3] = v & 1 ? 255 : 0; break;        // 5_5_5_1
+      case 0x8366: o[0] = x5(v); o[1] = x5(v >> 5); o[2] = x5(v >> 10); o[3] = v >> 15 ? 255 : 0; break;            // 1_5_5_5_REV
+      case 0x8033: o[0] = x4(v >> 12); o[1] = x4(v >> 8); o[2] = x4(v >> 4); o[3] = x4(v); break;                   // 4_4_4_4
+      case 0x8365: o[0] = x4(v); o[1] = x4(v >> 4); o[2] = x4(v >> 8); o[3] = x4(v >> 12); break;                   // 4_4_4_4_REV
+      default: return false;
+    }
+    if (bgra) std::swap(o[0], o[2]);
+  }
+  return true;
+}
+static void GLAPI_ esTexImage2D(U t, I lv, I f, I w, I h, I, U fm, U ty, const void* d) {
+  std::vector<u8> sw;
+  if (ty == 0x8367) ty = 0x1401;  // UNSIGNED_INT_8_8_8_8_REV is plain bytes on little endian
+  if (ty == 0x8034 || ty == 0x8366 || ty == 0x8033 || ty == 0x8365) {
+    if (d) { sw.resize((size_t)w * h * 4); std::vector<u8> in((size_t)w * h * 2); static auto gi = (void(GLAPI_*)(U, I*))SDL_GL_GetProcAddress("glGetIntegerv"); I al = 4; gi(0x0CF5, &al);
+      size_t row = ((size_t)w * 2 + al - 1) / al * al; for (int y = 0; y < h; y++) memcpy(&in[(size_t)y * w * 2], (const u8*)d + y * row, (size_t)w * 2);
+      unpack16(ty, fm == 0x80E1, (size_t)w * h, in.data(), sw.data()); d = sw.data(); }
+    static int n; if (!n++) rlog("16-bit texture %x %dx%d unpacked", ty, w, h);
+    fm = 0x1908; ty = 0x1401;
+  }
+  if (fm == 0x80E1 && ty == 0x1401) {  // BGRA
+    fm = 0x1908;
+    if (d) { sw.assign((const u8*)d, (const u8*)d + (size_t)w * h * 4); for (size_t i = 0; i < sw.size(); i += 4) std::swap(sw[i], sw[i + 2]); d = sw.data(); }
+  }
+  if (fm == 0x1903) f = ty == 0x1401 ? 0x8229 : ty == 0x1406 ? 0x822E : 0x822D;                  // red
+  else if (fm == 0x8227) f = ty == 0x1401 ? 0x822B : 0x822F;                                     // red green
+  else if (fm == 0x1902) f = ty == 0x1406 ? 0x8CAC : ty == 0x1403 ? 0x81A5 : 0x81A6;             // depth
+  else if (fm == 0x84F9) f = 0x88F0;                                                             // depth stencil
+  else if (fm == 0x1907 && ty == 0x1401) f = 0x8051;
+  else if (fm == 0x1908 && ty == 0x1401) f = 0x8058;
+  else if (fm == 0x1908 && ty == 0x1406) f = 0x881A;
+  static int logs;
+  if (logs < 40 && (fm == 0x1902 || ty != 0x1401)) { logs++; rlog("texture %dx%d internal %x format %x type %x data %d", w, h, f, fm, ty, d != nullptr); }
+  if (fm == 0x1902 && ty != 0x1406 && ty != 0x1403) ty = 0x1405;
+  texImage(t, lv, f, w, h, fm, ty, d);
+  static auto ge = (U(GLAPI_*)())SDL_GL_GetProcAddress("glGetError"); static int errs;  // a refused texture shows up black, so say it
+  if (errs < 20) if (U e = ge()) { errs++; rlog("texture refused: error %x, %dx%d internal %x format %x type %x", e, w, h, f, fm, ty); }
+}
+static void GLAPI_ esCopyTexImage2D(U t, I lv, U f, I x, I y, I w, I h, I) {
+  GLP(void, "glCopyTexImage2D", (U, I, U, I, I, I, I, I)); p(t, lv, f, x, y, w, h, 0);
+}
+static void GLAPI_ esGetTexImage(U t, I lv, U fm, U ty, u8* out) {
+  auto gi = (void(GLAPI_*)(U, I*))SDL_GL_GetProcAddress("glGetIntegerv"); auto gl = (void(GLAPI_*)(U, I, U, I*))SDL_GL_GetProcAddress("glGetTexLevelParameteriv");
+  auto bf = (void(GLAPI_*)(U, U))SDL_GL_GetProcAddress("glBindFramebuffer"); auto gf = (void(GLAPI_*)(I, U*))SDL_GL_GetProcAddress("glGenFramebuffers"); auto df = (void(GLAPI_*)(I, U*))SDL_GL_GetProcAddress("glDeleteFramebuffers");
+  auto ft = (void(GLAPI_*)(U, U, U, U, I))SDL_GL_GetProcAddress("glFramebufferTexture2D"); auto rp = (void(GLAPI_*)(I, I, I, I, U, U, void*))SDL_GL_GetProcAddress("glReadPixels");
+  I tex = 0, old = 0, w = 0, h = 0; U fb = 0;
+  gi(0x8069, &tex); gi(0x8CAA, &old); gl(t, lv, 0x1000, &w); gl(t, lv, 0x1001, &h);
+  rlog("glGetTexImage %dx%d format %x type %x", w, h, fm, ty);
+  std::vector<u8> px((size_t)w * h * 4);
+  gf(1, &fb); bf(0x8CA8, fb); ft(0x8CA8, 0x8CE0, t, tex, lv); rp(0, 0, w, h, 0x1908, 0x1401, px.data()); bf(0x8CA8, old); df(1, &fb);
+  int c = fm == 0x1907 || fm == 0x80E0 ? 3 : fm == 0x1903 ? 1 : 4; size_t row = ((size_t)w * c + 3) & ~3ull;
+  for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+    u8* s = &px[((size_t)y * w + x) * 4]; u8* o = out + y * row + x * c;
+    for (int k = 0; k < c; k++) o[k] = s[(fm == 0x80E1 || fm == 0x80E0) && k < 3 ? 2 - k : k];
+  }
+}
+static void GLAPI_ esClearDepth(double d) { GLP(void, "glClearDepthf", (float)); p((float)d); }
+static void GLAPI_ esGetBufferSubData(U t, i64 o, i64 n, void* d) {
+  static auto mp = (void*(GLAPI_*)(U, i64, i64, U))SDL_GL_GetProcAddress("glMapBufferRange"); static auto um = (u8(GLAPI_*)(U))SDL_GL_GetProcAddress("glUnmapBuffer");
+  if (n <= 0) return;
+  if (void* s = mp(t, o, n, 1)) { memcpy(d, s, n); um(t); } else memset(d, 0, n);
+}
+static bool capOk(U c) {
+  switch (c) { case 0xB44: case 0xB71: case 0xB90: case 0xBD0: case 0xBE2: case 0xC11: case 0x8037: case 0x809E: case 0x80A0: case 0x8C89: case 0x8D69: case 0x8E51: case 0x92E0: case 0x8242: return true; }
+  static std::map<U, int> seen; if (!seen[c]++) rlog("glEnable/glDisable %x has no GLES counterpart, ignored", c);
+  return false;
+}
+static void GLAPI_ esEnable(U c) { GLP(void, "glEnable", (U)); if (capOk(c)) p(c); }
+static void GLAPI_ esDisable(U c) { GLP(void, "glDisable", (U)); if (capOk(c)) p(c); }
+static u8 GLAPI_ esIsEnabled(U c) { GLP(u8, "glIsEnabled", (U)); return capOk(c) ? p(c) : 0; }
+static void GLAPI_ esTexParameteri(U t, U n, I v) {
+  GLP(void, "glTexParameteri", (U, U, I));
+  if (n == 0x8501 || n == 0x884B || n == 0x8191) return;  // LOD bias, depth mode, automatic mipmaps
+  if (v == 0x2900) v = 0x812F;                            // GL_CLAMP
+  p(t, n, v);
+}
+static void GLAPI_ esTexParameterf(U t, U n, float v) {
+  GLP(void, "glTexParameterf", (U, U, float));
+  if (n == 0x84FE || n == 0x813A || n == 0x813B) { p(t, n, v); return; }
+  esTexParameteri(t, n, (I)v);
+}
+static void GLAPI_ esPixelStorei(U n, I v) { GLP(void, "glPixelStorei", (U, I)); if (n == 0x0CF0 || n == 0x0CF1 || n == 0x0D00 || n == 0x0D01) return; p(n, v); }
+static void GLAPI_ esBindFragDataLocation(U, U, const char*) {}
+static void GLAPI_ esGetIntegerv(U n, I* v) {
+  GLP(void, "glGetIntegerv", (U, I*));
+  if (n == 0x9126) { *v = 1; return; }                   // context profile: core
+  if (n == 0x821B) { *v = 3; return; }
+  if (n == 0x821C) { *v = 2; return; }
+  p(n, v);
+}
+static const char* GLAPI_ esGetString(U n) {
+  GLP(const char*, "glGetString", (U));
+  if (n == 0x1F02) return "3.2.0";
+  if (n == 0x8B8C) return "1.50";
+  return p(n);
+}
+void* glProc(const char* n) {
+  static const std::map<std::string, void*> m = {
+    {"glShaderSource", (void*)esShaderSource}, {"glCompressedTexImage2D", (void*)esCompressedTexImage2D}, {"glTexImage2D", (void*)esTexImage2D}, {"glCopyTexImage2D", (void*)esCopyTexImage2D},
+    {"glGetTexImage", (void*)esGetTexImage}, {"glClearDepth", (void*)esClearDepth}, {"glGetBufferSubData", (void*)esGetBufferSubData}, {"glEnable", (void*)esEnable}, {"glDisable", (void*)esDisable},
+    {"glIsEnabled", (void*)esIsEnabled}, {"glTexParameteri", (void*)esTexParameteri}, {"glTexParameterf", (void*)esTexParameterf}, {"glPixelStorei", (void*)esPixelStorei},
+    {"glBindFragDataLocation", (void*)esBindFragDataLocation}, {"glGetIntegerv", (void*)esGetIntegerv}, {"glGetString", (void*)esGetString}};
+  if (g_es) { auto i = m.find(n); if (i != m.end()) return i->second; }
+  return SDL_GL_GetProcAddress(n);
+}
+
+// PC test (RT_TEXTEST): shows that the driver refuses the 16-bit format and that the replacement gives the right pixels
+void esTexTest() {
+  auto gt = (void(GLAPI_*)(I, U*))SDL_GL_GetProcAddress("glGenTextures"); auto bt = (void(GLAPI_*)(U, U))SDL_GL_GetProcAddress("glBindTexture"); auto ge = (U(GLAPI_*)())SDL_GL_GetProcAddress("glGetError");
+  U t[2]; gt(2, t); u16 px[4] = {0x801F, 0x83E0, 0xFC00, 0x7FFF}; while (ge()) {}
+  bt(0xDE1, t[0]); texImage(0xDE1, 0, 0x1908, 2, 2, 0x1908, 0x8366, px); rlog("textest: straight upload error %x", ge());
+  bt(0xDE1, t[1]); esTexImage2D(0xDE1, 0, 0x1908, 2, 2, 0, 0x1908, 0x8366, px); u8 o[16] = {}; esGetTexImage(0xDE1, 0, 0x1908, 0x1401, o);
+  rlog("textest: unpacked error %x", ge());
+  for (int i = 0; i < 4; i++) rlog("textest: %04x = %d %d %d %d", px[i], o[i * 4], o[i * 4 + 1], o[i * 4 + 2], o[i * 4 + 3]);
+  bt(0xDE1, 0);
+}
