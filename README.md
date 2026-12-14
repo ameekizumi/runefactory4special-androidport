@@ -50,6 +50,23 @@ No second screen? The game plays normally on one screen.
 - Touch buttons that hide when a gamepad is connected, with adjustable opacity
 - Press Android **Back** while playing to open the port's settings
 - Optional frame rate display
+- Built-in cheats, all off by default ([list](#-cheats))
+
+## 🪄 Cheats
+
+Press Android **Back** while playing and open **Cheats**. Every cheat is off again each time you start the game.
+
+| Group | Cheats |
+| --- | --- |
+| Player | God mode, infinite HP, infinite RP, infinite HP for companions, one hit kill, damage multiplier |
+| Time | Freeze the time of day, time of day speed, game speed |
+| Money and materials | Set money, Prince/Princess Points, lumber, material stone, compost level and tourists |
+| Items and farm | Items are not used up, amount of a backpack item, infinite fodder, infinite water in the watering can |
+| Experience | Max or multiplied experience and skill experience |
+| Friendship | Max or multiplied friendship with villagers and monsters |
+
+> [!WARNING]
+> What you gain with a cheat is saved with your game. Use **Export saves to a zip** first, so that you can go back.
 
 ## 📱 Setup
 
@@ -142,6 +159,6 @@ This is my first recompilation project, and I would love to make more. If you wa
 
 ## 📄 License and credits
 
-The source code of this port is under the [GNU GPL v3](LICENSE). It uses [SDL](https://www.libsdl.org/) (zlib), [Zydis](https://github.com/zyantific/zydis) (MIT) and [bcdec](https://github.com/iOrange/bcdec) (see its license file).
+The source code of this port is under the [GNU GPL v3](LICENSE). It uses [SDL](https://www.libsdl.org/) (zlib), [Zydis](https://github.com/zyantific/zydis) (MIT) and [bcdec](https://github.com/iOrange/bcdec) (see its license file). The cheats follow the ideas of FLiNG's PC trainer, rebuilt for this port. No part of the trainer is included.
 
 This is a fan project. It is not made, approved or supported by Marvelous, XSEED Games or Valve. Rune Factory 4 Special, its logo, its artwork and the game pictures shown here belong to Marvelous Inc. and its licensors, and are not covered by the GPL.

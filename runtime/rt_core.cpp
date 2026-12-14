@@ -116,7 +116,7 @@ Thread* self() {
   Ctx* c = t->ctx;
   c->teb = (u64)t->teb;
   c->imageBase = Recomp::BASE; c->codeBase = (u64)g_code; c->table = (u64)g_table;
-  c->hostcall = g_hostcallAddr; c->trap = g_trapAddr;
+  c->hostcall = g_hostcallAddr; c->trap = g_trapAddr; c->hookOn = (u64)cheat_flags(); c->skip = 0;
   c->gpr[4] = (u64)t->stack + SS - 0x100;
   static std::atomic<bool> first{true};
   tlsCallbacks(first.exchange(false) ? 1 : 2);
@@ -177,6 +177,7 @@ void rt_where() {
   for (int i = 0; i < 256; i++) if (u32 n = g_where[i].n) { u32 m = g_where[i].imp; rlog("thread %d: %s %s from %x, %u calls", i, m >> 31 ? "inside" : "after", R->imports[m & 0x7fffffff].name.c_str(), g_where[i].from.load(), n); }
 }
 extern "C" void rt_hostcall(Ctx* c, u32 i) {
+  if (i >= 0x10000) return cheat_hook(c, i - 0x10000);
   g_lastImport = i;
   if (i >= g_shim.size()) fatal("bad import index %u", i);
   const Import& m = R->imports[i];

@@ -166,7 +166,13 @@ void host_frame(SDL_Window* w) {
   }
   if (getenv("RT_COMP")) {  // second screen data: log it now and then
     extern std::atomic<bool> g_compOn; extern std::string comp_state(); extern void comp_tick(int);
-    g_compOn = true; extern std::atomic<bool> g_escape; if (remove("run/escape.txt") == 0) g_escape = true; comp_tick(g_frames);
+    g_compOn = true; extern std::atomic<bool> g_escape; if (remove("run/escape.txt") == 0) g_escape = true; comp_tick(g_frames); cheat_tick(); if (FILE* f = fopen("run/cheat.txt", "r")) { int a, b; while (fscanf(f, "%d %d", &a, &b) == 2) cheat_set(a, b); fclose(f); remove("run/cheat.txt"); }
+    if (FILE* f = fopen("run/call.txt", "r")) {  // "rva a b c" in hex: calls a function of the game, for tests
+      unsigned long long v[5]; std::vector<std::array<u64, 5>> l;
+      while (fscanf(f, "%llx %llx %llx %llx %llx", v, v + 1, v + 2, v + 3, v + 4) == 5) l.push_back({v[0], v[1], v[2], v[3], v[4]});
+      fclose(f); for (auto& c : l) rlog("call %llx = %llx", (unsigned long long)c[0], (unsigned long long)guest_call(Recomp::BASE + c[0], {c[1], c[2], c[3], c[4]}));
+      remove("run/call.txt");
+    }
     if (g_frames % g_every == 0) { std::string s = comp_state(); rlog("comp %d\n%s", g_frames, s.c_str()); if (FILE* f = fopen((g_shots + "/comp" + std::to_string(g_frames) + ".txt").c_str(), "wb")) { fwrite(s.data(), 1, s.size(), f); fclose(f); } }
   }
   if (g_maxFrames && g_frames >= g_maxFrames) rt_exit(0);
@@ -210,6 +216,7 @@ int main(int c, char** v) {
     }
     return 0;
   }
+  cheat_hooks(g_rec);
   g_rec.translate();
   galloc(16);  // create the guest heap before any processor is set up
   if (!rt_start(g_rec, err)) { rlog("%s", err.c_str()); return 1; }

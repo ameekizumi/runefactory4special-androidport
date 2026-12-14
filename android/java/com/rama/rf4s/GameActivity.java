@@ -42,6 +42,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private Settings set;
     private TouchPad pad;
     private View menu;
+    private Runnable menuBack;  // set while a page of the menu is open
     private TextView fps;
     private SecondScreen second;
     private boolean started;
@@ -162,7 +163,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         boolean back = e.getKeyCode() == KeyEvent.KEYCODE_BACK && (e.getFlags() & KeyEvent.FLAG_FALLBACK) == 0;
         if (menu != null) {
             if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
-                if (e.getAction() == KeyEvent.ACTION_UP) closeMenu();
+                if (e.getAction() == KeyEvent.ACTION_UP) menuUp();
                 return true;
             }
             if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) e = new KeyEvent(e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER);
@@ -177,7 +178,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         return menu != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
     }
-    @Override public void onBackPressed() { if (menu != null) closeMenu(); else openMenu(); }
+    @Override public void onBackPressed() { if (menu != null) menuUp(); else openMenu(); }
 
     private void openMenu() {
         if (menu != null || pad == null) return;
@@ -197,6 +198,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         opacity(l, dim);
         choice(l, "Second screen", "second", new String[]{"off", "on"}, new String[]{"Off", "On"});
         choice(l, "Show frame rate", "fps", new String[]{"off", "on"}, new String[]{"Off", "On"});
+        l.addView(Ui.button(this, "Cheats", false, v -> openCheats(sc)));
         l.addView(Ui.button(this, "Quit game (save first)", false, v -> finish()));
         sc.addView(l); sc.setBackgroundColor(0xff16211d);
         dim.addView(sc, new FrameLayout.LayoutParams(Ui.dp(this, 420), -1, Gravity.END));
@@ -205,6 +207,22 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         pad.release();
         showPad();
         first.requestFocus();
+    }
+    /** Shows the cheats in place of the menu; Back returns to the menu. */
+    private void openCheats(ScrollView sc) {
+        View main = sc.getChildAt(0);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 24);
+        l.setPadding(p, p, p, p);
+        l.addView(Ui.text(this, "Cheats", 22, Ui.TEXT));
+        View from = getCurrentFocus();
+        menuBack = () -> { menuBack = null; sc.removeAllViews(); sc.addView(main); sc.scrollTo(0, main.getHeight()); if (from != null) from.requestFocus(); };
+        View back = Ui.button(this, "Back to the menu", true, v -> menuBack.run());
+        l.addView(back);
+        Cheats.fill(this, l);
+        sc.removeAllViews(); sc.addView(l); sc.scrollTo(0, 0);
+        back.requestFocus();
     }
     private void choice(LinearLayout l, String name, String key, String[] vals, String[] names) {
         Button b = Ui.button(this, "", false, null);
@@ -240,8 +258,10 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         });
         l.addView(t); l.addView(s);
     }
+    private void menuUp() { if (menuBack != null) menuBack.run(); else closeMenu(); }
     private void closeMenu() {
         if (menu == null) return;
+        menuBack = null;
         ((ViewGroup) menu.getParent()).removeView(menu);
         menu = null;
         showPad();

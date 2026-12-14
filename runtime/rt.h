@@ -74,3 +74,12 @@ template <class R, class... A> void def(const char* n, R (*f)(A...)) {
 }
 #define DEF(name, ...) def(name, +__VA_ARGS__)
 inline void raw(const char* n, Shim s) { shims()[n] = std::move(s); }
+// rt_cheat.cpp
+void cheat_hooks(Recomp& r);
+u32* cheat_flags();
+void cheat_hook(Ctx* c, u32 id);
+void cheat_tick();
+bool cheat_show();
+void cheat_set(int id, int v);
+int cheat_get(int id);
+i64 cheat_clock(i64 t);

@@ -40,7 +40,7 @@ static float g_fps;
 extern std::atomic<bool> g_paused;
 void comp_tick(int frame);
 void host_frame(SDL_Window* w) {
-  comp_tick(g_frames);
+  comp_tick(g_frames); cheat_tick();
   static double t0 = now(), last = t0, worst = 0, prev = t0;
   static int n = 0;
   while (g_paused) usleep(10000);  // launcher menu is open
@@ -82,6 +82,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeTouch(JN
   g_touchButtons = (u32)b; int a[6] = {lx, ly, rx, ry, lt, rt}; for (int i = 0; i < 6; i++) g_touchAxis[i] = a[i];
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
+extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }
+extern "C" JNIEXPORT jint JNICALL Java_com_rama_rf4s_Cheats_nativeGet(JNIEnv*, jclass, jint id) { return cheat_get(id); }
 // second screen
 extern std::atomic<bool> g_compOn; std::string comp_state(); bool comp_picture(const std::string&, int&, int&, std::vector<u8>&);
 extern std::atomic<bool> g_escape;
@@ -105,6 +107,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   double t = now();
   std::string err;
   if (!g_rec.load({cfg.gameDir + "/RF4S.exe", cfg.gameDir + "/emotedriver.dll"}, err)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", err.c_str(), nullptr); return 1; }
+  cheat_hooks(g_rec);
   g_rec.translate();
   rlog("translated %zu instructions in %.1f s", g_rec.st.insns, now() - t);
   galloc(16);

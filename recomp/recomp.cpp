@@ -262,6 +262,11 @@ void Recomp::translate() {
   size_t hostStub = A.pos();
   A.w(PUSHFP); saveAll(); A.mov(0, 1, T1); A.mov(1, 0, CX); A.addsubi(1, 0, 0, T0, 31, 0); A.lsu(3, 0, 0, T0, CX, 0x188);
   A.lsu(3, 0, 1, T0, CX, 0x1A8); A.w(BLR | T0 << 5); loadAll(); A.w(POPFP); A.addsubi(1, 0, 0, RSP, RSP, 8); A.w(RET);
+  // hook stub: w17 = hostcall index; the hook may change guest registers; returns Ctx::skip in x17. x19 and x20 survive
+  size_t hookStub = A.pos();
+  A.w(PUSHFP); saveAll(); A.mov(0, 1, T1); A.mov(1, 0, CX); A.lsu(3, 0, 1, T0, CX, 0x1A8); A.w(BLR | T0 << 5); loadAll(); A.lsu(3, 0, 1, T1, CX, 0x1C0); A.w(POPFP); A.w(RET);
+  std::map<u32, const Hook*> hookAt;
+  for (auto& h : hooks) hookAt[h.rva] = &h;
   // void enter(Ctx*, const void* code)
   enterOff = u32(A.pos() * 4);
   A.w(PUSHFP);
@@ -318,6 +323,15 @@ void Recomp::translate() {
       size_t t = A.bl(); A.patch(t, trapStub);
     };
     bool conflict = ki[i] == KBad && fr[i];
+    if (auto h = hookAt.find(q.rva); h != hookAt.end() && !conflict) {
+      A.lsu(3, 0, 1, T1, CX, 0x1B8); A.lsu(2, 0, 1, T1, T1, h->second->id * 4);
+      size_t off1 = A.cbz(0, 0, T1);
+      A.w(0xD53B4200u | S0); A.mov(1, S1, LR); A.movi(0, T1, 0x10000 + h->second->id);  // keep the flags and the return address
+      size_t s = A.bl(); A.patch(s, hookStub);
+      A.w(0xD51B4200u | S0); A.mov(1, LR, S1);
+      if (h->second->skipTo) { size_t go = A.cbz(1, 0, T1); fix.push_back({A.b(), h->second->skipTo, kind}); A.here(go); }
+      A.here(off1);
+    }
     if (conflict) {  // reached with both flag layouts: emit one version per layout
       st.kindConflicts++;
       if (!q.jcc || lo[i]) { miss(); continue; }

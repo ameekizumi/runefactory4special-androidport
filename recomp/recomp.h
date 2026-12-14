@@ -15,9 +15,13 @@ struct Ctx {
   uint64_t table;        // 0x1A0 u32 code offset per image byte, 0 = not code
   uint64_t hostcall;     // 0x1A8 void(*)(Ctx*, uint32_t importIndex)
   uint64_t trap;         // 0x1B0 void(*)(Ctx*, uint64_t guestAddress)
+  uint64_t hookOn;       // 0x1B8 u32 per hook, 0 = off
+  uint64_t skip;         // 0x1C0 set by a hook: go on at Hook::skipTo
 };
 struct Import { std::string dll, name; uint32_t thunkRva; bool data; };
 struct Module { std::string path; uint32_t rva, size, entry, textLo, textHi, pdata, npdata, tls; };
+// Asks the runtime (hostcall with index 0x10000 + id) before the instruction at rva, while its switch in Ctx::hookOn is set
+struct Hook { uint32_t rva, skipTo, id; };
 struct Stats { size_t insns = 0, unhandled = 0, tables = 0, tableTargets = 0, kindConflicts = 0; std::map<std::string, int> missing; };
 struct Recomp {
   static constexpr uint64_t BASE = 0x140000000ull;
@@ -25,6 +29,7 @@ struct Recomp {
   std::vector<uint8_t> image;
   std::vector<Module> mods;
   std::vector<Import> imports;
+  std::vector<Hook> hooks;
   std::vector<uint32_t> code;
   std::vector<std::pair<uint32_t, uint32_t>> map; // rva -> code byte offset
   std::vector<uint32_t> relocs, missRva;

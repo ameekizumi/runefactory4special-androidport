@@ -19,7 +19,7 @@ set(UC "" CACHE PATH "the Python package folder of unicorn, for example venv/Lib
 set(SDL "${CMAKE_SOURCE_DIR}/../third_party/sdl2-pc/SDL2-2.32.10" CACHE PATH "")
 if(WIN32 AND EXISTS "${UC}/lib/unicorn.lib")
   set(RT ../runtime)
-  add_executable(rf4host recomp.cpp emit_int.cpp emit_vec.cpp ${RT}/rt_core.cpp ${RT}/rt_crt.cpp ${RT}/rt_win.cpp ${RT}/rt_gfx.cpp ${RT}/rt_es.cpp ${RT}/rt_pad.cpp ${RT}/rt_comp.cpp ${RT}/rt_video.cpp ${RT}/host_pc.cpp)
+  add_executable(rf4host recomp.cpp emit_int.cpp emit_vec.cpp ${RT}/rt_core.cpp ${RT}/rt_crt.cpp ${RT}/rt_win.cpp ${RT}/rt_gfx.cpp ${RT}/rt_es.cpp ${RT}/rt_pad.cpp ${RT}/rt_comp.cpp ${RT}/rt_video.cpp ${RT}/rt_cheat.cpp ${RT}/host_pc.cpp)
   target_include_directories(rf4host PRIVATE "${UC}/include" "${SDL}/include")
   target_link_libraries(rf4host PRIVATE Zydis "${UC}/lib/unicorn.lib" "${SDL}/lib/x64/SDL2.lib")
   target_link_options(rf4host PRIVATE /STACK:16777216 /DEBUG /MAP)

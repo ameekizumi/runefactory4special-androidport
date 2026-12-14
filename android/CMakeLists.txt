@@ -10,7 +10,7 @@ set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(${P}/third_party/sdl2-src/SDL2-2.32.10 sdl2)
 add_library(main SHARED ${P}/recomp/recomp.cpp ${P}/recomp/emit_int.cpp ${P}/recomp/emit_vec.cpp ${P}/runtime/rt_core.cpp ${P}/runtime/rt_crt.cpp
-  ${P}/runtime/rt_win.cpp ${P}/runtime/rt_gfx.cpp ${P}/runtime/rt_es.cpp ${P}/runtime/rt_pad.cpp ${P}/runtime/rt_comp.cpp ${P}/runtime/rt_video.cpp ${P}/runtime/host_android.cpp)
+  ${P}/runtime/rt_win.cpp ${P}/runtime/rt_gfx.cpp ${P}/runtime/rt_es.cpp ${P}/runtime/rt_pad.cpp ${P}/runtime/rt_comp.cpp ${P}/runtime/rt_video.cpp ${P}/runtime/rt_cheat.cpp ${P}/runtime/host_android.cpp)
 target_compile_options(main PRIVATE -O2 -g -fno-strict-aliasing)
 target_link_libraries(main PRIVATE Zydis SDL2 log android mediandk)
 target_link_options(main PRIVATE -Wl,-z,max-page-size=16384)

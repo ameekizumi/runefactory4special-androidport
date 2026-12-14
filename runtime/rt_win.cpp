@@ -88,7 +88,7 @@ void reg_win() {
   // RT_VT (PC tests): game time follows the frame count, so that a slow test run still plays films and fades at their real pace
   DEF("QueryPerformanceCounter", [](i64* t) {
     static const bool vt = getenv("RT_VT") != nullptr; static std::atomic<i64> calls{0};
-    *t = vt ? 1000000000ll + g_frames * 166667ll + calls++ * 2 : std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() / 100;
+    *t = cheat_clock(vt ? 1000000000ll + g_frames * 166667ll + calls++ * 2 : std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() / 100);
     return 1;
   });
   DEF("QueryPerformanceFrequency", [](i64* t) { *t = 10000000; return 1; });
