@@ -16,7 +16,8 @@ std::atomic<bool> g_compOn{false}, g_compReady{false};  // ready: the game has s
 static std::mutex g_m;
 static std::string g_snap;
 
-static bool ok(u64 p) { return p >= 0x10000 && p < (1ull << 47) && !(p & 3); }
+// While the game changes scenes, old pointers can lead to reused memory, so only addresses inside its own memory count
+static bool ok(u64 p) { return !(p & 3) && greadable(p); }
 template <class T> static T at(u64 p) { T v; memcpy(&v, (void*)p, sizeof v); return v; }
 static u64 ptr(u64 p) { u64 v = at<u64>(p); return ok(v) ? v : 0; }
 static u64 g(u32 r) { return Recomp::BASE + r; }
@@ -35,7 +36,7 @@ static std::string asset(u32 id) {
 static void add(std::string& o, const char* f, ...) { char b[512]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); o += b; }
 
 // ---- the game's task list: every scene, menu and text box is a named task, in drawing order from Head to Tail
-static std::string cstr(u64 p, size_t max) { if (p < 0x10000 || p >= (1ull << 47)) return ""; const char* s = (const char*)p; return std::string(s, strnlen(s, max)); }
+static std::string cstr(u64 p, size_t max) { if (!greadable(p)) return ""; const char* s = (const char*)p; return std::string(s, strnlen(s, max)); }
 template <class F> static void tasks(F f) {
   u64 t = ptr(g(0xe128a8)), end = ptr(g(0xe128b0));
   for (int i = 0; t && t != end && i < 2048; i++) { f(t); t = ptr(t + 8); }
@@ -46,7 +47,7 @@ struct Scene { const char* name = "field"; bool logo = false, quest = false; u64
 static Scene scene() {
   Scene s; u64 player = 0, mini = 0;
   tasks([&](u64 t) {
-    u64 n = at<u64>(t), m = ptr(t + 0xb0); if (n < 0x10000 || n >= (1ull << 47)) return;
+    u64 n = at<u64>(t), m = ptr(t + 0xb0); if (!greadable(n)) return;
     const char* c = (const char*)n; u32 sz = at<u16>(t + 0xac);
     if (!strcmp(c, "logo")) s.logo = true;
     else if (!strcmp(c, "char player")) player = at<u64>(t + 0x38) - Recomp::BASE;

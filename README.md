@@ -40,6 +40,8 @@ The Retroid Pocket Duo is the device used for testing. The AYN Thor and AYANEO P
 - **Descriptions** of the item, option or request you have selected
 - **Dark theme with the logo** on the title screen, in videos and in cutscenes
 
+While you type a name, the second screen hides so that the Android keyboard stays visible.
+
 No second screen? The game plays normally on one screen.
 
 ## ✨ Features

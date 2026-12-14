@@ -62,9 +62,14 @@ void gfree(void* p) {
   Hdr* h = (Hdr*)p - 1;
   if (h->magic == 0xA11A11A1) { h->magic = 0; gfree((void*)h->size); return; }
   if (h->magic != 0x6EA9) { rlog("free of unknown block %p", p); return; }
+#ifndef __ANDROID__
+  static const bool fill = getenv("RT_FILL");  // test: whatever still uses this block fails at once
+  if (fill) { size_t n = h->cls <= 4 ? h->cls * 16 : (((size_t)64 << ((h->cls - 4) / 4)) / 4) * (4 + (h->cls - 4) % 4); memset(p, 0xDD, n); }
+#endif
   std::lock_guard<std::mutex> l(g_heap);
   g_free[h->cls].push_back(p);
 }
+bool greadable(u64 p) { return (p >= ARENA && p < ARENA + ARENA_SIZE - 65536) || (R && p >= Recomp::BASE && p < Recomp::BASE + R->image.size() - 65536); }
 const char* gstr(const char* s) {
   static std::mutex m; static std::unordered_map<std::string, char*> t;
   if (!s) return nullptr;

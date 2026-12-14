@@ -15,7 +15,7 @@ static bool init = [] { for (int i = 0; i < COUNT; i++) g_val[i] = PERCENT >> i 
 
 static u64 g(u32 r) { return Recomp::BASE + r; }
 template <class T> static T& at(u64 a) { return *(T*)a; }
-static u64 ptr(u64 a) { u64 p = at<u64>(a); return p > 0x10000 && p < 1ull << 47 && !(p & 3) ? p : 0; }
+static u64 ptr(u64 a) { u64 p = at<u64>(a); return !(p & 3) && greadable(p) ? p : 0; }
 static bool title() { return at<u32>(g(0xe94f6c)) & 0x40000; }
 static u64 player() {
   u64 p = at<u32>(g(0xe94f6c)) & 0x441000 ? 0 : ptr(g(0xe15078)), s = p ? ptr(p + 0x130) : 0;

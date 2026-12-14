@@ -18,6 +18,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -78,6 +79,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displays, ui);
         showPad();
         ui.postDelayed(tick, 1000);
+        ui.postDelayed(keyboard, 1000);
     }
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -87,6 +89,21 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         }
     };
     // ---- second screen
+    /** Android may put its keyboard on the second display, below our picture, so that display is left free while a name is typed */
+    private boolean typing;
+    private final Runnable keyboard = new Runnable() {
+        @Override public void run() {
+            if (mScreenKeyboardShown != typing) {
+                typing = mScreenKeyboardShown;
+                boolean had = second != null || SecondActivity.open();
+                showSecond();
+                if (typing && had) ui.postDelayed(() -> {  // in case the keyboard went away together with the picture
+                    if (mScreenKeyboardShown && mTextEdit != null) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(mTextEdit, 0);
+                }, 300);
+            }
+            ui.postDelayed(this, 100);
+        }
+    };
     private final DisplayManager.DisplayListener displays = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { showSecond(); }
         @Override public void onDisplayRemoved(int id) {
@@ -97,7 +114,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     };
     private void showSecond() {
         if (mLayout == null) return;
-        if (!started || !set.second()) {
+        if (!started || !set.second() || typing) {
             if (second != null) { second.dismiss(); second = null; }
             SecondActivity.close();
             return;

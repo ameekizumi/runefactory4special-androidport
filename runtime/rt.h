@@ -23,6 +23,7 @@ void rlog(const char* fmt, ...);
 // guest-visible memory
 void* galloc(size_t n, size_t align = 16);
 void gfree(void* p);
+bool greadable(u64 p);  // in the memory of the game, so reading it cannot fail
 size_t gsize(void* p);
 const char* gstr(const char* s);  // interned copy in guest memory
 

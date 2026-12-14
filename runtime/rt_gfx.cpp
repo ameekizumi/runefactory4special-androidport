@@ -19,6 +19,45 @@ void host_frame(SDL_Window* w);  // called before each buffer swap
 #define GLAPI_
 #endif
 bool g_glTrace = false; int g_traceFrame = -1;
+#ifdef _WIN32
+// PC test (RT_GLCHECK): finds draws that only work by luck, which a phone's driver answers with a crash
+static void glCheck(const char* n, u64 a0, u64 a1, u64 a2, u64 a3) {
+  auto gi = (void(GLAPI_*)(u32, int*))glProc("glGetIntegerv"); auto gii = (void(GLAPI_*)(u32, u32, int*))glProc("glGetIntegeri_v");
+  auto gv = (void(GLAPI_*)(u32, u32, int*))glProc("glGetVertexAttribiv"); auto gp = (void(GLAPI_*)(u32, u32, void**))glProc("glGetVertexAttribPointerv");
+  auto bb = (void(GLAPI_*)(u32, u32))glProc("glBindBuffer"); auto bp = (void(GLAPI_*)(u32, u32, int*))glProc("glGetBufferParameteriv");
+  auto isb = (u8(GLAPI_*)(u32))glProc("glIsBuffer"); auto ub = (void(GLAPI_*)(u32, u32, u32, int*))glProc("glGetActiveUniformBlockiv"); auto pi = (void(GLAPI_*)(u32, u32, int*))glProc("glGetProgramiv");
+  auto mr = (void*(GLAPI_*)(u32, i64, i64, u32))glProc("glMapBufferRange"); auto um = (u8(GLAPI_*)(u32))glProc("glUnmapBuffer");
+  static std::map<std::string, int> seen;
+  auto say = [&](const std::string& s) { if (seen[s]++ == 0) rlog("GLCHECK frame %d %s: %s", g_frames, n, s.c_str()); };
+  int prog = 0, vao = 0, oldA = 0, oldU = 0; gi(0x8B8D, &prog); gi(0x85B5, &vao); gi(0x8894, &oldA); gi(0x8A28, &oldU);
+  if (!prog) { say("no program"); return; }
+  bool el = strstr(n, "Elements") != nullptr; u32 top = 0, count = (u32)(el ? a1 : a2);
+  if (el) {
+    int eb = 0, sz = 0; gi(0x8895, &eb); u32 type = (u32)a2; int w = type == 0x1401 ? 1 : type == 0x1403 ? 2 : 4; u64 off = a3;
+    if (!eb) { say("indices are not in a buffer"); if (off < 0x10000) return; }
+    else {
+      bp(0x8893, 0x8764, &sz);
+      if (off + (u64)count * w > (u64)sz) { char b[160]; snprintf(b, 160, "indices reach %llu of %d, buffer %d", (unsigned long long)(off + (u64)count * w), sz, eb); say(b); return; }
+      if (count) { if (u8* p = (u8*)mr(0x8893, off, (i64)count * w, 1)) { for (u32 i = 0; i < count; i++) top = std::max(top, w == 1 ? p[i] : w == 2 ? ((u16*)p)[i] : ((u32*)p)[i]); um(0x8893); } else say("indices cannot be read"); }
+    }
+  } else top = (u32)a1 + count - 1;
+  for (int i = 0; i < 16; i++) {
+    int en = 0, buf = 0, st = 0, sz = 0, ty = 0, len = 0; void* o = nullptr; gv(i, 0x8622, &en); if (!en) continue;
+    gv(i, 0x889F, &buf); gv(i, 0x8624, &st); gv(i, 0x8623, &sz); gv(i, 0x8625, &ty); gp(i, 0x8645, &o); char b[200];
+    if (!buf || !isb(buf)) { snprintf(b, 200, "attribute %d without a live buffer (%d), program %d, pointer %s", i, buf, prog, (u64)o < 0x10000 ? "small" : "memory"); say(b); continue; }
+    bb(0x8892, buf); bp(0x8892, 0x8764, &len); int e = sz * (ty == 0x1400 || ty == 0x1401 ? 1 : ty == 0x1402 || ty == 0x1403 || ty == 0x140B ? 2 : 4); if (!st) st = e;
+    if (count && (u64)o + (u64)top * st + e > (u64)len) { snprintf(b, 200, "attribute %d needs %llu of %d, program %d", i, (unsigned long long)((u64)o + (u64)top * st + e), len, prog); say(b); }
+  }
+  bb(0x8892, oldA);
+  int nb = 0; pi(prog, 0x8A36, &nb);
+  for (int i = 0; i < nb; i++) {
+    int bind = 0, need = 0, buf = 0, len = 0; ub(prog, i, 0x8A3F, &bind); ub(prog, i, 0x8A40, &need); gii(0x8A28, bind, &buf); char b[160];
+    if (!buf || !isb(buf)) { snprintf(b, 160, "uniform block %d of program %d without a live buffer (%d)", i, prog, buf); say(b); continue; }
+    bb(0x8A11, buf); bp(0x8A11, 0x8764, &len); if (len < need) { snprintf(b, 160, "uniform block %d of program %d needs %d of %d", i, prog, need, len); say(b); }
+  }
+  bb(0x8A11, oldU);
+}
+#endif
 static void glTrace(const char* n, u64 a, u64 b, u64 c, u64 d, u64 r) {
   static u32 (GLAPI_* ge)() = nullptr;
   if (!strcmp(n, "glGetError")) return;
@@ -81,6 +120,10 @@ template <class R, class... A> static void glf(const char* n, R (*)(A...)) {
         if (!strstr(real.c_str(), "Tex")) { u32 tt = (u32)a0; u32 b = boundBuffer(tt); float* f = (float*)d; if (b == 8 && g_mapLog++ < 400) { extern void host_watch(u64, u64); static bool once; if (!once && getenv("RT_WATCHV")) { once = true; host_watch(0x200000000, 0x60000000); } rlog("buf8 frame %d %s tgt %x a1 %llx a2 %llx a3 %llx ret %llx", g_frames, real.c_str(), tt, a1, a2, a3, *(u64*)c->gpr[4]); if (d) rlog("   %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g", f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15], f[16], f[17], f[18], f[19]); } if (g_frames == g_traceFrame) { float* f = (float*)d; if (f) rlog("   data %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g", f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15]); } }
         else { i64 sum = 0; if (d) for (int i = 0; i < 4096; i++) sum += d[i]; rlog("upload frame %d %s level %d fmt %llx %dx%d extra %x %x %x data %p sum %lld", g_frames, real.c_str(), (int)a1, a2 & 0xffffffff, (int)a3, (int)s[4], (int)s[5], (int)s[6], (int)s[7], d, sum); }
       }
+#ifdef _WIN32
+      static const bool check = getenv("RT_GLCHECK") && real.rfind("glDraw", 0) == 0;
+      if (check) glCheck(real.c_str(), a0, a1, a2, a3);
+#endif
       callShim(c, p, std::index_sequence_for<A...>{});
       if (g_glTrace && real == "glUniform4f") { float* f[4]; for (int i = 0; i < 4; i++) f[i] = (float*)c->xmm[i]; if (g_frames == g_traceFrame) rlog("   4f %g %g %g", *f[1], *f[2], *f[3]); }
       if (g_glTrace && real == "glClearColor" && g_frames == g_traceFrame) rlog("   clear %g %g %g %g", *(float*)c->xmm[0], *(float*)c->xmm[1], *(float*)c->xmm[2], *(float*)c->xmm[3]);
