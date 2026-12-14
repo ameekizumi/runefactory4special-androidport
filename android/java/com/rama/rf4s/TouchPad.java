@@ -7,7 +7,11 @@ import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** On-screen buttons. The whole state is worked out again from all fingers on every touch event. */
+/**
+ * On-screen buttons. The whole state is worked out again from all fingers on every touch event.
+ * Kept cheap for slow phones: the picture is only drawn again when something on it changes, the cross is built once,
+ * and opacity is applied while drawing instead of through a full screen picture in between.
+ */
 final class TouchPad extends View {
     interface Listener {
         void padState(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
@@ -23,7 +27,8 @@ final class TouchPad extends View {
     private final Listener out;
     private boolean nintendo;
     private float u, stickX, stickY, stickR, knobX, knobY, padX, padY, padR;
-    private int stickFinger = -1, dpad;
+    private int stickFinger = -1, dpad, sent = -1, sentLx, sentLy, sentLt, sentRt;
+    private final android.graphics.Path crossPath = new android.graphics.Path();
 
     TouchPad(Context c, Listener l) {
         super(c);
@@ -54,7 +59,15 @@ final class TouchPad extends View {
         key(10, MENU, "≡", w / 2f, 6 * u, 4.5f * u);
         stickX = knobX = 22 * u; stickY = knobY = h - 24 * u; stickR = 14 * u;
         padX = 50 * u; padY = h - 15 * u; padR = 11 * u;
+        float a = padR * 0.95f, b = padR * 0.36f, e = 0.8f * u;
+        android.graphics.Path q = new android.graphics.Path();
+        crossPath.reset();
+        crossPath.addRoundRect(padX - a, padY - b, padX + a, padY + b, e, e, android.graphics.Path.Direction.CW);
+        q.addRoundRect(padX - b, padY - a, padX + b, padY + a, e, e, android.graphics.Path.Direction.CW);
+        crossPath.op(q, android.graphics.Path.Op.UNION);
     }
+    /** Without this, Android draws the whole screen into a picture of its own first whenever the opacity is below 100% */
+    @Override public boolean hasOverlappingRendering() { return false; }
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { place(w, h); }
 
     @Override protected void onDraw(Canvas c) {
@@ -86,11 +99,8 @@ final class TouchPad extends View {
         fill.setColor(color); box.set(x - w, y - h, x + w, y + h); c.drawRoundRect(box, round, round, fill);
     }
     private void cross(Canvas c) {
-        float a = padR * 0.95f, b = padR * 0.36f, e = 0.8f * u;
-        android.graphics.Path p = new android.graphics.Path(), q = new android.graphics.Path();
-        p.addRoundRect(padX - a, padY - b, padX + a, padY + b, e, e, android.graphics.Path.Direction.CW);
-        q.addRoundRect(padX - b, padY - a, padX + b, padY + a, e, e, android.graphics.Path.Direction.CW);
-        p.op(q, android.graphics.Path.Op.UNION);
+        float e = 0.8f * u;
+        android.graphics.Path p = crossPath;
         fill.setColor(CAP); c.drawPath(p, fill);
         line.setColor(EDGE); line.setStrokeWidth(e); c.drawPath(p, line);
         line.setColor(0x80ffffff); line.setStrokeWidth(0.5f * u);
@@ -123,6 +133,8 @@ final class TouchPad extends View {
         if ((act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN) && stickFinger < 0
             && Math.hypot(e.getX(ix) - stickX, e.getY(ix) - stickY) < stickR * 1.4f) stickFinger = e.getPointerId(ix);
         boolean menuWas = keys[10].down;
+        int was = 0; for (int i = 0; i < keys.length; i++) if (keys[i].down) was |= 1 << i;
+        int dpadWas = dpad; float knobWasX = knobX, knobWasY = knobY;
         for (Key k : keys) k.down = false;
         float lx = 0, ly = 0;
         boolean stick = false;
@@ -153,8 +165,14 @@ final class TouchPad extends View {
         knobX = stickX + lx * stickR; knobY = stickY + ly * stickR;
         int b = dpad;
         for (Key k : keys) if (k.down && k.id < 32) b |= 1 << k.id;
-        out.padState(b, (int) (lx * 32767), (int) (ly * 32767), 0, 0, keys[5].down ? 32767 : 0, keys[7].down ? 32767 : 0);
-        invalidate();
+        int ilx = (int) (lx * 32767), ily = (int) (ly * 32767), lt = keys[5].down ? 32767 : 0, rt = keys[7].down ? 32767 : 0;
+        if (b != sent || ilx != sentLx || ily != sentLy || lt != sentLt || rt != sentRt) {  // a moving finger that changes nothing sends nothing
+            sent = b; sentLx = ilx; sentLy = ily; sentLt = lt; sentRt = rt;
+            out.padState(b, ilx, ily, 0, 0, lt, rt);
+        }
+        int now = 0; for (int i = 0; i < keys.length; i++) if (keys[i].down) now |= 1 << i;
+        if (now != was || dpad != dpadWas || Math.abs(knobX - knobWasX) + Math.abs(knobY - knobWasY) > 0.6f * u) invalidate();
+        else { knobX = knobWasX; knobY = knobWasY; }
         if (menuWas && !keys[10].down && gone >= 0) { performClick(); out.padMenu(); }
         return true;
     }
@@ -163,6 +181,7 @@ final class TouchPad extends View {
     void release() {
         for (Key k : keys) k.down = false;
         dpad = 0; stickFinger = -1; knobX = stickX; knobY = stickY;
+        sent = 0; sentLx = sentLy = sentLt = sentRt = 0;
         out.padState(0, 0, 0, 0, 0, 0, 0);
         invalidate();
     }
