@@ -119,6 +119,15 @@ void cheat_set(int id, int v) {
   update();
   rlog("cheat %d = %d", id, v);
 }
+// The cheats chosen on the start screen: "id:value,id:value". Only switches and speeds, as no game is loaded yet
+void cheat_start(const char* list) {
+  int id, v, n;
+  while (sscanf(list, "%d:%d%n", &id, &v, &n) == 2) {
+    if (id >= 0 && id < MONEY) cheat_set(id, v);
+    list += n;
+    if (*list++ != ',') break;
+  }
+}
 // Switches and speeds: the setting. Values: what the game has now, -1 when no game is loaded
 int cheat_get(int id) {
   if (id < 0 || id >= COUNT) return -1;

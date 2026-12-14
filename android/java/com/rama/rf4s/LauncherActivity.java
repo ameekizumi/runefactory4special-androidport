@@ -28,7 +28,9 @@ public final class LauncherActivity extends Activity {
     private static final String SAVE_NAME = "(?i)rf4_(s\\d\\d|sys)\\.sav";
     private Settings set;
     private TextView status, gameCheck, saveCheck;
-    private Button start, layout, touch, second;
+    private Button start, layout, touch, second, cheats;
+    private ScrollView main;
+    private boolean onCheats;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -56,17 +58,42 @@ public final class LauncherActivity extends Activity {
             set.set("second", set.second() ? "off" : "on");
             refresh();
         }));
+        l.addView(cheats = Ui.button(this, "", false, v -> openCheats()));
         l.addView(Ui.button(this, "Import saves from a zip", false, v ->
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT_SAVE)));
         l.addView(Ui.button(this, "Export saves to a zip", false, v ->
             startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "rf4s-saves.zip"), EXPORT_SAVE)));
+        setContentView(main = page(l));
+        start.requestFocus();
+    }
+    private ScrollView page(LinearLayout l) {
         ScrollView s = new ScrollView(this);
         FrameLayout f = new FrameLayout(this);
         f.addView(l, new FrameLayout.LayoutParams(Math.min(Ui.dp(this, 620), getResources().getDisplayMetrics().widthPixels), -2, Gravity.CENTER_HORIZONTAL));
         s.addView(f);
-        setContentView(s);
-        start.requestFocus();
+        return s;
     }
+    private void openCheats() {
+        onCheats = true;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 28);
+        l.setPadding(p, p, p, p);
+        l.addView(Ui.text(this, "Cheats", 28, Ui.TEXT));
+        Button done = Ui.button(this, "Done", true, v -> closeCheats());
+        l.addView(done);
+        l.addView(Ui.button(this, "Turn all cheats off", false, v -> { Cheats.clear(set); openCheats(); }));
+        Cheats.fill(this, l, set);
+        setContentView(page(l));
+        done.requestFocus();
+    }
+    private void closeCheats() {
+        onCheats = false;
+        setContentView(main);
+        refresh();
+        cheats.requestFocus();
+    }
+    @Override public void onBackPressed() { if (onCheats) closeCheats(); else super.onBackPressed(); }
     @Override protected void onResume() { super.onResume(); set.load(); refresh(); }
 
     private TextView check() {
@@ -102,6 +129,8 @@ public final class LauncherActivity extends Activity {
         start.setAlpha(e == null ? 1 : 0.5f);
         layout.setText("Button layout: " + (set.layout().equals("xbox") ? "Xbox" : "Nintendo"));
         touch.setText("Touch buttons: " + (set.touch().equals("auto") ? "Only without a gamepad" : set.touch().equals("on") ? "Always" : "Never"));
+        int on = Cheats.count(set);
+        cheats.setText("Cheats: " + (on == 0 ? "Off" : on + " on"));
         second.setText("Second screen: " + (set.second() ? "On" : "Off") + (SecondScreen.find(this, getWindowManager().getDefaultDisplay()) == null ? " (no second display found)" : ""));
     }
     private boolean askFiles() {
@@ -204,7 +233,11 @@ public final class LauncherActivity extends Activity {
         for (int k; (k = i.read(b)) > 0; ) o.write(b, 0, k);
     }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent e) {  // gamepad A presses the focused button
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {  // gamepad A presses the focused button, B leaves the cheats
+        if (onCheats && e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+            if (e.getAction() == KeyEvent.ACTION_UP) closeCheats();
+            return true;
+        }
         if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) e = new KeyEvent(e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER);
         return super.dispatchKeyEvent(e);
     }

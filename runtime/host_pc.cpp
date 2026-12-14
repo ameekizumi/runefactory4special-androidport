@@ -219,6 +219,7 @@ int main(int c, char** v) {
   cheat_hooks(g_rec);
   g_rec.translate();
   galloc(16);  // create the guest heap before any processor is set up
+  if (const char* s = getenv("RT_CHEATS")) cheat_start(s);
   if (!rt_start(g_rec, err)) { rlog("%s", err.c_str()); return 1; }
   rt_exit(0);
 }

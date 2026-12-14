@@ -50,11 +50,14 @@ No second screen? The game plays normally on one screen.
 - Touch buttons that hide when a gamepad is connected, with adjustable opacity
 - Press Android **Back** while playing to open the port's settings
 - Optional frame rate display
-- Built-in cheats, all off by default ([list](#-cheats))
+- Built-in cheats, all off by default, for every start or only while playing ([list](#-cheats))
 
 ## 🪄 Cheats
 
-Press Android **Back** while playing and open **Cheats**. Every cheat is off again each time you start the game.
+There are two ways to turn cheats on:
+
+- **On the start screen:** open **Cheats** and choose what should be on. The app remembers it, and the game starts with those cheats.
+- **While playing:** press Android **Back** and open **Cheats**. These changes count until you close the game. Money, points, materials and item amounts can only be changed here.
 
 | Group | Cheats |
 | --- | --- |

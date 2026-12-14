@@ -6,7 +6,10 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** The Cheats page of the Back menu. Everything is off when the game starts; the numbers are those of runtime/rt_cheat.cpp. */
+/**
+ * The Cheats page of the start screen and of the Back menu. The start screen keeps its choices in the settings, and the game starts
+ * with them; changes in the Back menu count until the game is closed. The numbers are those of runtime/rt_cheat.cpp.
+ */
 final class Cheats {
     private static final int ON = 0, MULT = 1, SPEED = 2;
     private static native void nativeSet(int id, int value);
@@ -14,11 +17,30 @@ final class Cheats {
 
     private final Activity a;
     private final LinearLayout l;
-    private Cheats(Activity a, LinearLayout l) { this.a = a; this.l = l; }
+    private final Settings set;  // null in the running game
+    private Cheats(Activity a, LinearLayout l, Settings set) { this.a = a; this.l = l; this.set = set; }
 
-    static void fill(Activity a, LinearLayout l) {
-        Cheats c = new Cheats(a, l);
-        c.note("Cheats are off each time the game starts. Anything you save with them on stays in your save, so keep a copy of it first.");
+    private static final int SWITCHES = 20;  // cheats below this number are switches and speeds, the others change a value of the loaded game
+    private static final int SPEEDS = 1 << 5 | 1 << 6 | 1 << 8 | 1 << 13 | 1 << 15 | 1 << 17 | 1 << 19;
+    private static int off(int id) { return (SPEEDS >> id & 1) != 0 ? 100 : 0; }
+    private static int chosen(Settings s, int id) {
+        try { return Integer.parseInt(s.get("cheat." + id, "" + off(id))); } catch (NumberFormatException e) { return off(id); }
+    }
+    /** What the start screen has chosen, as "number:value,number:value". */
+    static String chosen(Settings s) {
+        StringBuilder o = new StringBuilder();
+        for (int i = 0; i < SWITCHES; i++) if (chosen(s, i) != off(i)) o.append(o.length() > 0 ? "," : "").append(i).append(':').append(chosen(s, i));
+        return o.toString();
+    }
+    static int count(Settings s) { String c = chosen(s); return c.isEmpty() ? 0 : c.split(",").length; }
+    static void clear(Settings s) { for (int i = 0; i < SWITCHES; i++) if (chosen(s, i) != off(i)) s.set("cheat." + i, "" + off(i)); }
+    private int get(int id) { return set == null ? nativeGet(id) : chosen(set, id); }
+    private void put(int id, int v) { if (set == null) nativeSet(id, v); else set.set("cheat." + id, "" + v); }
+
+    static void fill(Activity a, LinearLayout l, Settings set) {
+        Cheats c = new Cheats(a, l, set);
+        c.note(set != null ? "The game starts with the cheats you choose here. Anything you save with them on stays in your save, so export your saves first."
+            : "Changes here count until you close the game. Choose the cheats for every start on the app's start screen. Anything you save with them on stays in your save, so keep a copy of it first.");
         c.head("Player");
         c.item("God mode (attacks miss you)", 0, ON);
         c.item("Infinite HP", 1, ON);
@@ -30,17 +52,21 @@ final class Cheats {
         c.item("Freeze the time of day", 4, ON);
         c.item("Time of day speed", 5, SPEED);
         c.item("Game speed", 6, SPEED);
-        c.head("Money and materials");
-        c.number("Money", 20, 2000000000, 10000);
-        c.number("Prince/Princess Points", 21, POINTS_MAX, 1000);
-        c.number("Lumber", 22, 50000, 100);
-        c.number("Material stone", 23, 50000, 100);
-        c.number("Compost level", 24, 50000, 100);
-        c.number("Tourists", 25, TOURISTS_MAX, 100);
+        if (set == null) {
+            c.head("Money and materials");
+            c.number("Money", 20, 2000000000, 10000);
+            c.number("Prince/Princess Points", 21, POINTS_MAX, 1000);
+            c.number("Lumber", 22, 50000, 100);
+            c.number("Material stone", 23, 50000, 100);
+            c.number("Compost level", 24, 50000, 100);
+            c.number("Tourists", 25, TOURISTS_MAX, 100);
+        }
         c.head("Items and farm");
         c.item("Items are not used up", 9, ON);
-        c.number("Amount of the backpack item", 26, 9, 1);
-        c.note("This is the item your cursor was on last in the backpack.");
+        if (set == null) {
+            c.number("Amount of the backpack item", 26, 9, 1);
+            c.note("This is the item your cursor was on last in the backpack.");
+        }
         c.item("Infinite fodder", 10, ON);
         c.item("Infinite water in the watering can", 11, ON);
         c.head("Experience");
@@ -53,6 +79,7 @@ final class Cheats {
         c.item("Villager friendship", 17, MULT);
         c.item("Max monster friendship from the next gain", 18, ON);
         c.item("Monster friendship", 19, MULT);
+        if (set != null) c.note("Money, points, materials and item amounts can be changed while you play: press Android Back and open Cheats.");
     }
     private static final int POINTS_MAX = 99999, TOURISTS_MAX = 99999999;
 
@@ -70,15 +97,15 @@ final class Cheats {
         int[] v = kind == ON ? new int[]{0, 1} : kind == MULT ? new int[]{100, 200, 300, 500, 1000, 5000} : new int[]{100, 150, 200, 300, 500, 25, 50, 75};
         Button b = Ui.button(a, "", false, null);
         Runnable show = () -> {
-            int n = nativeGet(id);
+            int n = get(id);
             boolean on = n != v[0];
             b.setText((on ? "✓  " : "") + name + ": " + (kind == ON ? on ? "On" : "Off" : n == 100 ? "Normal" : n % 100 == 0 ? "x" + n / 100 : "x" + n / 100f));
             b.setTextColor(on ? 0xff9fe3bf : Ui.TEXT);
         };
         b.setOnClickListener(x -> {
-            int n = nativeGet(id), i = 0;
+            int n = get(id), i = 0;
             while (i < v.length && v[i] != n) i++;
-            nativeSet(id, v[(i + 1) % v.length]);
+            put(id, v[(i + 1) % v.length]);
             show.run();
         });
         show.run();

@@ -81,5 +81,6 @@ void cheat_hook(Ctx* c, u32 id);
 void cheat_tick();
 bool cheat_show();
 void cheat_set(int id, int v);
+void cheat_start(const char* list);
 int cheat_get(int id);
 i64 cheat_clock(i64 t);

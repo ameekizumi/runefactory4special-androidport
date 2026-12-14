@@ -111,6 +111,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   g_rec.translate();
   rlog("translated %zu instructions in %.1f s", g_rec.st.insns, now() - t);
   galloc(16);
+  cheat_start(opt(c, v, "cheats").c_str());
   if (!rt_start(g_rec, err)) { rlog("%s", err.c_str()); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", err.c_str(), nullptr); return 1; }
   rt_exit(0);
 }

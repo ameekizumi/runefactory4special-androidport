@@ -53,7 +53,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
     @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
-        List<String> a = new ArrayList<>(Arrays.asList("game=" + set.game(), "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout()));
+        List<String> a = new ArrayList<>(Arrays.asList("game=" + set.game(), "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }
@@ -220,7 +220,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         menuBack = () -> { menuBack = null; sc.removeAllViews(); sc.addView(main); sc.scrollTo(0, main.getHeight()); if (from != null) from.requestFocus(); };
         View back = Ui.button(this, "Back to the menu", true, v -> menuBack.run());
         l.addView(back);
-        Cheats.fill(this, l);
+        Cheats.fill(this, l, null);
         sc.removeAllViews(); sc.addView(l); sc.scrollTo(0, 0);
         back.requestFocus();
     }
