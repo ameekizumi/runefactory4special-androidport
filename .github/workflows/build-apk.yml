@@ -1,0 +1,56 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "build-tools;36.0.0" "platforms;android-36" "ndk;28.2.13676358"
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > android/debug.keystore; fi
+
+      - name: Build the APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          BT_VERSION: 36.0.0
+          API: 36
+          NDK_VERSION: 28.2.13676358
+        run: bash android/build.sh
+
+      - name: Name the APK
+        run: |
+          V=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
+          cp dist/rf4s-port.apk "dist/rf4s-port-$V.apk"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          ls -l dist/rf4s-port-"$V".apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rf4s-port-${{ env.VERSION }}
+          path: dist/rf4s-port-*.apk
+          if-no-files-found: error
