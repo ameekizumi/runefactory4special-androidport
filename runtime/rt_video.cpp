@@ -87,12 +87,27 @@ struct Video {
     }
     return false;
   }
+  // Bytes needed for a picture of cw x ch read as planar or semi planar 4:2:0 with this stride and row count
+  static size_t layoutNeed(bool semi, int st, int sl, int l, int t, int cW, int cH) {
+    int cs = semi ? st : (st + 1) / 2, sc = (sl + 1) / 2;
+    return (size_t)st * sl + (semi ? (size_t)cs * (t / 2 + cH - 1) + l + 2 * (size_t)cW : (size_t)cs * sc + (size_t)cs * (t / 2 + cH - 1) + l / 2 + cW);
+  }
   bool copy(const u8* b, size_t size) {
     int cW = (cw + 1) / 2, cH = (ch + 1) / 2; bool semi = color == 21 || color == 0x7FA30C04 || color == 39;
     if (!semi && color != 19 && color != 20 && color != 0x7F420888) { rlog("video: unknown colour layout %d", color); return false; }
+    // Android's Codec2 decoders (c2.android.vp9.decoder) report the padded stride and slice-height of their own buffers in
+    // the format, yet hand the frame over as a packed picture cut to the frame: stride is the frame width rounded up to 2,
+    // the rows are the frame height and the planes follow each other.  Older decoders really use the padded layout, so
+    // follow whichever layout the bytes we got can hold.
+    size_t padded = layoutNeed(semi, stride, slice, left, top, cW, cH);
+    if (size < padded) {
+      int pStride = (cw + 1) & ~1, pSlice = (ch + 1) & ~1;
+      size_t packed = layoutNeed(semi, pStride, pSlice, 0, 0, cW, cH);
+      if (size < packed) { rlog("video: short picture %zu of %zu", size, std::min(padded, packed)); return false; }
+      rlog("video: packed %dx%d picture (format said stride %d, rows %d)", cw, ch, stride, slice);
+      stride = pStride; slice = pSlice; left = top = 0;
+    }
     int cs = semi ? stride : (stride + 1) / 2, sc = (slice + 1) / 2;
-    size_t need = (size_t)stride * slice + (semi ? (size_t)cs * (top / 2 + cH - 1) + left + 2 * (size_t)cW : (size_t)cs * sc + (size_t)cs * (top / 2 + cH - 1) + left / 2 + cW);
-    if (size < need) { rlog("video: short picture %zu of %zu", size, need); return false; }
     room(cw, ch);
     for (int y = 0; y < ch; y++) memcpy(px + (size_t)y * cw, b + (size_t)(y + top) * stride + left, cw);
     u8* u = px + (size_t)cw * ch; u8* v = u + (size_t)cW * cH; const u8* c = b + (size_t)stride * slice;
