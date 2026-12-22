@@ -44,9 +44,18 @@ final class Settings {
         String v = get("theme", DEFAULT_THEME).trim().toLowerCase(Locale.ROOT);
         return v.matches("[0-9a-f]{6}") ? v : DEFAULT_THEME;
     }
-    /** On-screen button size in percent, 50 to 150. */
-    int controlSize() {
-        try { return Math.max(50, Math.min(150, Integer.parseInt(get("ctl.size", "100")))); } catch (NumberFormatException e) { return 100; }
+    /** Size of one on-screen control in percent of its usual size, 40 to 160. */
+    int controlSize(String name) {
+        try { return Math.max(40, Math.min(160, Integer.parseInt(get("ctl.size." + name, "100")))); } catch (NumberFormatException e) { return 100; }
+    }
+    /** Saves the places and sizes of every on-screen control in one go. */
+    void saveControls(String[] names, float[] fx, float[] fy, int[] pct) {
+        load();
+        for (int i = 0; i < names.length; i++) {
+            p.setProperty("ctl.pos." + names[i], String.format(Locale.ROOT, "%.4f,%.4f", fx[i], fy[i]));
+            p.setProperty("ctl.size." + names[i], "" + pct[i]);
+        }
+        save();
     }
     /** Saved place of one on-screen control as fractions of the screen width and height, or null for its usual place. */
     float[] controlPos(String name) {
@@ -58,9 +67,6 @@ final class Settings {
             if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
             return new float[]{x, y};
         } catch (NumberFormatException e) { return null; }
-    }
-    void setControlPos(String name, float fx, float fy) {
-        set("ctl.pos." + name, String.format(Locale.ROOT, "%.4f,%.4f", fx, fy));
     }
     /** Puts the on-screen controls back in their usual places and at their usual size. */
     void resetControls() {

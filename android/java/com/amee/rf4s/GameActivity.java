@@ -181,14 +181,23 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         // a touch that missed every on-screen control: the game's own touch screen, handled exactly as if the pad were hidden
         if (mSurface != null) mSurface.dispatchTouchEvent(e);
     }
+    @Override public void padSelect(int element) {
+        selectedElement = element;
+        if (editingLayout) editorShowSelection(element);
+    }
+    @Override public void padMoved(int element) {
+        if (editingLayout) positionEditorPanel();
+    }
     @Override public void padMenu() { openMenu(); }
 
     // ---- Android Back opens the menu
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         boolean back = e.getKeyCode() == KeyEvent.KEYCODE_BACK && (e.getFlags() & KeyEvent.FLAG_FALLBACK) == 0;
-        if (editingLayout) {  // Back or gamepad B finishes moving the buttons
+        if (editingLayout) {  // Back saves and finishes, gamepad B cancels
             if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
-                if (e.getAction() == KeyEvent.ACTION_UP) closeLayoutEditor();
+                if (e.getAction() == KeyEvent.ACTION_UP) {
+                    if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) cancelLayoutEditor(); else saveLayoutAndClose();
+                }
                 return true;
             }
             if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) return true;
@@ -212,7 +221,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         return menu != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
     }
     @Override public void onBackPressed() {
-        if (editingLayout) closeLayoutEditor();
+        if (editingLayout) saveLayoutAndClose();
         else if (menu != null) menuUp();
         else openMenu();
     }
@@ -256,18 +265,21 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         menu = null;
         openMenu();
     }
-    /** The Controller layout page of the menu: size, move, reset. */
+    /** The Controller layout page of the menu: move the controls, change the size of each one, or reset. */
     private void openLayoutPage(ScrollView sc) {
-        View mainPage = sc.getChildAt(0);
+        // keep the page that opened this one and the button that had the focus, so a reset can build this page again
+        // and Back still returns to the real main menu
+        showLayoutPage(sc, sc.getChildAt(0), getCurrentFocus());
+    }
+    private void showLayoutPage(ScrollView sc, View mainPage, View from) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(this, 24);
         l.setPadding(p, p, p, p);
         l.addView(Ui.text(this, "Controller layout", 22, Ui.TEXT));
-        TextView note = Ui.text(this, "Drag each on-screen button, the stick and the cross to a place that feels comfortable. A moved control is saved as soon as you let go.", 14, Ui.DIM);
+        TextView note = Ui.text(this, "Move a control to a comfortable place and pick it to change its size. Changes are kept when you choose Save in the moving screen.", 14, Ui.DIM);
         note.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         l.addView(note);
-        View from = getCurrentFocus();
         menuBack = () -> {
             menuBack = null;
             if (menu != null) menu.setBackgroundColor(0xb0000000);
@@ -282,43 +294,121 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             set.resetControls();
             pad.reloadLayout();
             pad.setAlpha(set.opacity() / 100f);
-            ui.post(() -> openLayoutPage(sc));
+            ui.post(() -> showLayoutPage(sc, mainPage, from));
         }));
-        sizeSlider(l);
         sc.removeAllViews(); sc.addView(l); sc.scrollTo(0, 0);
         back.requestFocus();
     }
-    private void sizeSlider(LinearLayout l) {
-        TextView t = Ui.text(this, "Button size: " + set.controlSize() + "%", 16, Ui.TEXT);
-        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), 0, 0);
-        SeekBar s = new SeekBar(this);
-        s.setMax(10); s.setProgress((set.controlSize() - 50) / 10); s.setKeyProgressIncrement(1);  // 50% to 150% in steps of 10
-        s.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 12));
-        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
-                int size = 50 + v * 10;
-                t.setText("Button size: " + size + "%");
-                if (user) { set.set("ctl.size", "" + size); pad.reloadLayout(); }
-            }
-            @Override public void onStartTrackingTouch(SeekBar b) { }
-            @Override public void onStopTrackingTouch(SeekBar b) { }
-        });
-        l.addView(t); l.addView(s);
-    }
-    /** Hides the menu and lets the player drag the on-screen controls; Back or gamepad B finishes. */
+
+    // ---- the moving screen: drag the controls, change the size of the picked one, save or cancel
+    private View editorUi;
+    private TextView editorTitle;
+    private SeekBar editorSize;
+    private int selectedElement = -1;
+    private boolean editorSync;  // stops the slider listener from answering its own update
+
+    /** Hides the menu and lets the player drag the controls. Save or Back keep the changes, Cancel or gamepad B drop them. */
     private void openLayoutEditor() {
         if (pad == null) return;
         editingLayout = true;
         editorReturn = getCurrentFocus();
+        selectedElement = -1;
         if (menu != null) menu.setVisibility(View.INVISIBLE);
         pad.reloadLayout();
         pad.setAlpha(1f);  // easy to see and grab while moving
         pad.setVisibility(View.VISIBLE);
         pad.setEditing(true);
+
+        FrameLayout holder = new FrameLayout(this);  // not clickable: touches outside the panel still reach the controls
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(Ui.dp(this, 14));
+        g.setColor(0xf0000000 | (Ui.BG & 0x00ffffff));
+        g.setStroke(Ui.dp(this, 1), 0x55ffffff);
+        panel.setBackground(g);
+        int q = Ui.dp(this, 14);
+        panel.setPadding(q, q, q, q);
+        editorTitle = Ui.text(this, "Drag a control to move it", 15, Ui.TEXT);
+        editorTitle.setGravity(Gravity.CENTER);
+        panel.addView(editorTitle);
+        editorSize = new SeekBar(this);
+        editorSize.setMax(24);  // 40% to 160% in steps of 5
+        editorSize.setVisibility(View.GONE);
+        editorSize.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+        editorSize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
+                if (editorSync || selectedElement < 0) return;
+                int pct = 40 + v * 5;
+                pad.setElementSize(selectedElement, pct);
+                editorTitle.setText(pad.elementLabel(selectedElement) + " · " + pct + "%");
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        panel.addView(editorSize);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button save = Ui.button(this, "Save", true, v -> saveLayoutAndClose());
+        Button cancel = Ui.button(this, "Cancel", false, v -> cancelLayoutEditor());
+        for (Button b : new Button[]{save, cancel}) {
+            b.setGravity(Gravity.CENTER); b.setTextSize(15); b.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1);
+            lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3), 0);
+            row.addView(b, lp);
+        }
+        panel.addView(row);
+        int width = Math.min(Ui.dp(this, 330), getResources().getDisplayMetrics().widthPixels * 2 / 3);
+        holder.addView(panel, new FrameLayout.LayoutParams(width, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        addContentView(holder, new FrameLayout.LayoutParams(-1, -1));
+        editorUi = holder;
+        editorUi.post(this::positionEditorPanel);
+    }
+    /** Puts the editor panel as near to the middle of the screen as it goes without covering a control. */
+    private void positionEditorPanel() {
+        if (editorUi == null || pad == null) return;
+        View panel = ((ViewGroup) editorUi).getChildAt(0);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        int w = lp.width;
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        lp.topMargin = Math.round(pad.freePanelY(w, panel.getMeasuredHeight()));
+        panel.setLayoutParams(lp);
+    }
+    private void editorShowSelection(int element) {
+        if (editorTitle == null || editorSize == null) return;
+        editorSync = true;
+        if (element < 0) {
+            editorTitle.setText("Drag a control to move it");
+            editorSize.setVisibility(View.GONE);
+        } else {
+            int pct = pad.elementSize(element);
+            editorTitle.setText(pad.elementLabel(element) + " · " + pct + "%");
+            editorSize.setVisibility(View.VISIBLE);
+            int want = Math.max(0, Math.min(editorSize.getMax(), (pct - 40) / 5));
+            if (editorSize.getProgress() != want) editorSize.setProgress(want);
+        }
+        editorSync = false;
+        positionEditorPanel();
+    }
+    private void saveLayoutAndClose() {
+        if (!editingLayout) return;
+        pad.saveLayout();
+        closeLayoutEditor();
+    }
+    private void cancelLayoutEditor() {
+        if (!editingLayout) return;
+        pad.reloadLayout();  // everything changed in this screen is dropped
+        closeLayoutEditor();
+    }
+    private void removeEditorUi() {
+        if (editorUi != null && editorUi.getParent() != null) ((ViewGroup) editorUi.getParent()).removeView(editorUi);
+        editorUi = null; editorTitle = null; editorSize = null;
+        selectedElement = -1;
     }
     private void closeLayoutEditor() {
         if (!editingLayout) return;
         editingLayout = false;
+        removeEditorUi();
         pad.setEditing(false);
         pad.setAlpha(set.opacity() / 100f);
         if (menu != null) menu.setVisibility(View.VISIBLE);
@@ -378,8 +468,10 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     private void menuUp() { if (menuBack != null) menuBack.run(); else closeMenu(); }
     private void closeMenu() {
-        if (editingLayout) {  // leaving the game menu while the layout editor is still open
+        if (editingLayout) {  // leaving the game menu while the layout editor is still open: drop the changes
             editingLayout = false;
+            removeEditorUi();
+            pad.reloadLayout();
             pad.setEditing(false);
             pad.setAlpha(set.opacity() / 100f);
         }
