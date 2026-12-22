@@ -1,4 +1,4 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -28,13 +28,15 @@ public final class LauncherActivity extends Activity {
     private static final String SAVE_NAME = "(?i)rf4_(s\\d\\d|sys)\\.sav";
     private Settings set;
     private TextView status, gameCheck, saveCheck;
-    private Button start, layout, touch, second, cheats;
+    private Button start, layout, touch, second, theme, cheats;
     private ScrollView main;
     private boolean onCheats;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         set = new Settings(this);
+        Ui.apply(set);
+        Ui.window(this);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(this, 28);
@@ -58,6 +60,7 @@ public final class LauncherActivity extends Activity {
             set.set("second", set.second() ? "off" : "on");
             refresh();
         }));
+        l.addView(theme = Ui.button(this, "", false, v -> Theme.pick(this, set, this::recreate)));
         l.addView(cheats = Ui.button(this, "", false, v -> openCheats()));
         l.addView(Ui.button(this, "Import saves from a zip", false, v ->
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT_SAVE)));
@@ -103,7 +106,7 @@ public final class LauncherActivity extends Activity {
     }
     private static void mark(TextView t, boolean ok, String s) {
         android.text.SpannableString x = new android.text.SpannableString((ok ? "\u2714" : "\u25CB") + "  " + s);
-        x.setSpan(new android.text.style.ForegroundColorSpan(ok ? 0xff6fe0a8 : Ui.DIM), 0, 1, 0);
+        x.setSpan(new android.text.style.ForegroundColorSpan(ok ? Ui.OK : Ui.DIM), 0, 1, 0);
         t.setText(x);
     }
 
@@ -132,6 +135,7 @@ public final class LauncherActivity extends Activity {
         int on = Cheats.count(set);
         cheats.setText("Cheats: " + (on == 0 ? "Off" : on + " on"));
         second.setText("Second screen: " + (set.second() ? "On" : "Off") + (SecondScreen.find(this, getWindowManager().getDefaultDisplay()) == null ? " (no second display found)" : ""));
+        theme.setText("Theme color: " + Theme.label(set));
     }
     private boolean askFiles() {
         if (hasFiles()) return false;

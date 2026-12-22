@@ -135,7 +135,7 @@ export ANDROID_HOME=/path/to/android-sdk
 bash android/build.sh
 ```
 
-The script downloads SDL 2.32.10 from its official release, checks it, and writes the app to `dist/rf4s-port.apk`. No game files are needed to build. I have only built it on Windows so far.
+The script downloads SDL 2.32.10 from its official release, checks it, and writes the app to `dist/runefactory4s.apk`. No game files are needed to build. I have only built it on Windows so far.
 
 The first build makes your own signing key, `android/debug.keystore`. Android does not install your build over the released APK, because the keys differ. Export your saves, uninstall the old app, then install yours.
 

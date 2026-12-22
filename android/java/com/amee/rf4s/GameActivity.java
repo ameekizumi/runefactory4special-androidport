@@ -1,4 +1,4 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import android.app.ActivityOptions;
 import android.content.Intent;
@@ -36,6 +36,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativePauseGame(boolean paused);
     static native float nativeFps();
     static native String nativeState(boolean on);
+    static native int nativeStateSeq();  // goes up when the second screen data changed
     static native void nativeEscape();
     static native int[] nativePicture(String name, boolean trim, int times);
     static GameActivity current;
@@ -47,6 +48,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private TextView fps;
     private SecondScreen second;
     private boolean started;
+    private boolean editingLayout;  // the player is moving the on-screen buttons around
+    private View editorReturn;      // the menu button that had the focus before the layout editor
     private final int[] touch = new int[7];  // what the on-screen buttons hold down
     private int tabs;  // what the second screen holds down
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -64,10 +67,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
 
     @Override protected void onCreate(Bundle b) {
         set = new Settings(this);
+        Ui.apply(set);
         super.onCreate(b);
         if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
         current = this;
-        pad = new TouchPad(this, this);
+        pad = new TouchPad(this, this, set);
         pad.setNintendo(set.layout().equals("nintendo"));
         pad.setAlpha(set.opacity() / 100f);
         addContentView(pad, new FrameLayout.LayoutParams(-1, -1));
@@ -173,11 +177,23 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         System.arraycopy(t, 0, touch, 0, 7);
         sendTouch();
     }
+    @Override public void padTouch(MotionEvent e) {
+        // a touch that missed every on-screen control: the game's own touch screen, handled exactly as if the pad were hidden
+        if (mSurface != null) mSurface.dispatchTouchEvent(e);
+    }
     @Override public void padMenu() { openMenu(); }
 
     // ---- Android Back opens the menu
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         boolean back = e.getKeyCode() == KeyEvent.KEYCODE_BACK && (e.getFlags() & KeyEvent.FLAG_FALLBACK) == 0;
+        if (editingLayout) {  // Back or gamepad B finishes moving the buttons
+            if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+                if (e.getAction() == KeyEvent.ACTION_UP) closeLayoutEditor();
+                return true;
+            }
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) return true;
+            return false;
+        }
         if (menu != null) {
             if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
                 if (e.getAction() == KeyEvent.ACTION_UP) menuUp();
@@ -195,7 +211,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         return menu != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
     }
-    @Override public void onBackPressed() { if (menu != null) menuUp(); else openMenu(); }
+    @Override public void onBackPressed() {
+        if (editingLayout) closeLayoutEditor();
+        else if (menu != null) menuUp();
+        else openMenu();
+    }
 
     private void openMenu() {
         if (menu != null || pad == null) return;
@@ -215,15 +235,96 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         opacity(l, dim);
         choice(l, "Second screen", "second", new String[]{"off", "on"}, new String[]{"Off", "On"});
         choice(l, "Show frame rate", "fps", new String[]{"off", "on"}, new String[]{"Off", "On"});
+        l.addView(Ui.button(this, "Controller layout…", false, v -> openLayoutPage(sc)));
+        l.addView(Ui.button(this, "Theme color: " + Theme.label(set), false, v ->
+            Theme.pick(this, set, () -> { Ui.apply(set); ui.post(this::reopenMenu); })));
         l.addView(Ui.button(this, "Cheats", false, v -> openCheats(sc)));
         l.addView(Ui.button(this, "Quit game (save first)", false, v -> finish()));
-        sc.addView(l); sc.setBackgroundColor(0xff16211d);
+        sc.addView(l); sc.setBackgroundColor(Ui.BG);
         dim.addView(sc, new FrameLayout.LayoutParams(Ui.dp(this, 420), -1, Gravity.END));
         addContentView(dim, new FrameLayout.LayoutParams(-1, -1));
         menu = dim;
         pad.release();
         showPad();
         first.requestFocus();
+    }
+    /** Rebuilds the open menu, so a new theme color shows at once. The game stays paused. */
+    private void reopenMenu() {
+        if (menu == null) return;
+        menuBack = null;
+        ((ViewGroup) menu.getParent()).removeView(menu);
+        menu = null;
+        openMenu();
+    }
+    /** The Controller layout page of the menu: size, move, reset. */
+    private void openLayoutPage(ScrollView sc) {
+        View mainPage = sc.getChildAt(0);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 24);
+        l.setPadding(p, p, p, p);
+        l.addView(Ui.text(this, "Controller layout", 22, Ui.TEXT));
+        TextView note = Ui.text(this, "Drag each on-screen button, the stick and the cross to a place that feels comfortable. A moved control is saved as soon as you let go.", 14, Ui.DIM);
+        note.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        l.addView(note);
+        View from = getCurrentFocus();
+        menuBack = () -> {
+            menuBack = null;
+            if (menu != null) menu.setBackgroundColor(0xb0000000);
+            sc.removeAllViews(); sc.addView(mainPage); sc.scrollTo(0, mainPage.getHeight());
+            if (from != null) from.requestFocus();
+        };
+        if (menu != null) menu.setBackgroundColor(0x60000000);  // let the buttons be seen behind the menu
+        View back = Ui.button(this, "Back to the menu", true, v -> menuBack.run());
+        l.addView(back);
+        l.addView(Ui.button(this, "Move the buttons around", false, v -> openLayoutEditor()));
+        l.addView(Ui.button(this, "Reset to the default layout", false, v -> {
+            set.resetControls();
+            pad.reloadLayout();
+            pad.setAlpha(set.opacity() / 100f);
+            ui.post(() -> openLayoutPage(sc));
+        }));
+        sizeSlider(l);
+        sc.removeAllViews(); sc.addView(l); sc.scrollTo(0, 0);
+        back.requestFocus();
+    }
+    private void sizeSlider(LinearLayout l) {
+        TextView t = Ui.text(this, "Button size: " + set.controlSize() + "%", 16, Ui.TEXT);
+        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), 0, 0);
+        SeekBar s = new SeekBar(this);
+        s.setMax(10); s.setProgress((set.controlSize() - 50) / 10); s.setKeyProgressIncrement(1);  // 50% to 150% in steps of 10
+        s.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 12));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
+                int size = 50 + v * 10;
+                t.setText("Button size: " + size + "%");
+                if (user) { set.set("ctl.size", "" + size); pad.reloadLayout(); }
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        l.addView(t); l.addView(s);
+    }
+    /** Hides the menu and lets the player drag the on-screen controls; Back or gamepad B finishes. */
+    private void openLayoutEditor() {
+        if (pad == null) return;
+        editingLayout = true;
+        editorReturn = getCurrentFocus();
+        if (menu != null) menu.setVisibility(View.INVISIBLE);
+        pad.reloadLayout();
+        pad.setAlpha(1f);  // easy to see and grab while moving
+        pad.setVisibility(View.VISIBLE);
+        pad.setEditing(true);
+    }
+    private void closeLayoutEditor() {
+        if (!editingLayout) return;
+        editingLayout = false;
+        pad.setEditing(false);
+        pad.setAlpha(set.opacity() / 100f);
+        if (menu != null) menu.setVisibility(View.VISIBLE);
+        showPad();
+        if (editorReturn != null && menu != null) editorReturn.requestFocus();
+        editorReturn = null;
     }
     /** Shows the cheats in place of the menu; Back returns to the menu. */
     private void openCheats(ScrollView sc) {
@@ -277,6 +378,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     private void menuUp() { if (menuBack != null) menuBack.run(); else closeMenu(); }
     private void closeMenu() {
+        if (editingLayout) {  // leaving the game menu while the layout editor is still open
+            editingLayout = false;
+            pad.setEditing(false);
+            pad.setAlpha(set.opacity() / 100f);
+        }
         if (menu == null) return;
         menuBack = null;
         ((ViewGroup) menu.getParent()).removeView(menu);

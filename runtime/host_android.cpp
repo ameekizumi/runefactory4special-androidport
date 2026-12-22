@@ -76,27 +76,28 @@ static std::string opt(int c, char** v, const char* k, const char* d = "") {
   for (int i = 1; i < c; i++) if (!strncmp(v[i], p.c_str(), p.size())) return v[i] + p.size();
   return d;
 }
-extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeSetLayout(JNIEnv*, jclass, jboolean n) { cfg.nintendoLayout = n; }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetLayout(JNIEnv*, jclass, jboolean n) { cfg.nintendoLayout = n; }
 extern std::atomic<u32> g_touchButtons; extern std::atomic<int> g_touchAxis[6];
-extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeTouch(JNIEnv*, jclass, jint b, jint lx, jint ly, jint rx, jint ry, jint lt, jint rt) {
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JNIEnv*, jclass, jint b, jint lx, jint ly, jint rx, jint ry, jint lt, jint rt) {
   g_touchButtons = (u32)b; int a[6] = {lx, ly, rx, ry, lt, rt}; for (int i = 0; i < 6; i++) g_touchAxis[i] = a[i];
 }
-extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
-extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }
-extern "C" JNIEXPORT jint JNICALL Java_com_rama_rf4s_Cheats_nativeGet(JNIEnv*, jclass, jint id) { return cheat_get(id); }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }
+extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_Cheats_nativeGet(JNIEnv*, jclass, jint id) { return cheat_get(id); }
 // second screen
-extern std::atomic<bool> g_compOn; std::string comp_state(); bool comp_picture(const std::string&, int&, int&, std::vector<u8>&);
+extern std::atomic<bool> g_compOn; std::string comp_state(); int comp_seq(); bool comp_picture(const std::string&, int&, int&, std::vector<u8>&);
 extern std::atomic<bool> g_escape;
-extern "C" JNIEXPORT void JNICALL Java_com_rama_rf4s_GameActivity_nativeEscape(JNIEnv*, jclass) { g_escape = true; }
-extern "C" JNIEXPORT jstring JNICALL Java_com_rama_rf4s_GameActivity_nativeState(JNIEnv* e, jclass, jboolean on) { g_compOn = on; return e->NewStringUTF(comp_state().c_str()); }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeEscape(JNIEnv*, jclass) { g_escape = true; }
+extern "C" JNIEXPORT jstring JNICALL Java_com_amee_rf4s_GameActivity_nativeState(JNIEnv* e, jclass, jboolean on) { g_compOn = on; return e->NewStringUTF(comp_state().c_str()); }
+extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_GameActivity_nativeStateSeq(JNIEnv*, jclass) { return comp_seq(); }
 bool comp_art(const std::string& name, bool trim, int times, std::vector<int>& out);
-extern "C" JNIEXPORT jintArray JNICALL Java_com_rama_rf4s_GameActivity_nativePicture(JNIEnv* e, jclass, jstring n, jboolean trim, jint times) {  // see comp_art
+extern "C" JNIEXPORT jintArray JNICALL Java_com_amee_rf4s_GameActivity_nativePicture(JNIEnv* e, jclass, jstring n, jboolean trim, jint times) {  // see comp_art
   const char* c = e->GetStringUTFChars(n, nullptr); std::string s = c; e->ReleaseStringUTFChars(n, c);
   std::vector<int> o; if (!comp_art(s, trim, times, o)) return nullptr;
   jintArray a = e->NewIntArray((jsize)o.size()); if (a) e->SetIntArrayRegion(a, 0, (jsize)o.size(), o.data());
   return a;
 }
-extern "C" JNIEXPORT jfloat JNICALL Java_com_rama_rf4s_GameActivity_nativeFps(JNIEnv*, jclass) { return g_fps; }
+extern "C" JNIEXPORT jfloat JNICALL Java_com_amee_rf4s_GameActivity_nativeFps(JNIEnv*, jclass) { return g_fps; }
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) {
   std::string log = opt(c, v, "log");

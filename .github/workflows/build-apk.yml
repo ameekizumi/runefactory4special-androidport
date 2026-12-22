@@ -45,12 +45,12 @@ jobs:
       - name: Name the APK
         run: |
           V=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
-          cp dist/rf4s-port.apk "dist/rf4s-port-$V.apk"
+          cp dist/runefactory4s.apk "dist/runefactory4s-$V.apk"
           echo "VERSION=$V" >> "$GITHUB_ENV"
-          ls -l dist/rf4s-port-"$V".apk
+          ls -l dist/runefactory4s-"$V".apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: rf4s-port-${{ env.VERSION }}
-          path: dist/rf4s-port-*.apk
+          name: runefactory4s-${{ env.VERSION }}
+          path: dist/runefactory4s-*.apk
           if-no-files-found: error

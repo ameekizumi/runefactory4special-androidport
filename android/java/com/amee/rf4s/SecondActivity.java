@@ -1,4 +1,4 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import android.app.Activity;
 import android.os.Bundle;

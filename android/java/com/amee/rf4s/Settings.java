@@ -1,11 +1,14 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import android.content.Context;
 import java.io.*;
+import java.util.Locale;
 import java.util.Properties;
 
 /** Settings in a plain file, because the launcher and the game run in separate processes. */
 final class Settings {
+    /** The usual green theme, as "rrggbb". */
+    static final String DEFAULT_THEME = "2f7d5d";
     private final File file;
     private final Properties p = new Properties();
 
@@ -19,6 +22,9 @@ final class Settings {
     void set(String k, String v) {
         load();
         p.setProperty(k, v);
+        save();
+    }
+    private void save() {
         File t = new File(file.getPath() + ".tmp");
         try (OutputStream o = new FileOutputStream(t)) { p.store(o, null); } catch (IOException e) { return; }
         t.renameTo(file);
@@ -32,6 +38,36 @@ final class Settings {
     /** touch button opacity in percent */
     int opacity() { try { return Math.max(10, Math.min(100, Integer.parseInt(get("opacity", "100")))); } catch (NumberFormatException e) { return 100; } }
     String game() { return get("game", ""); }
+
+    /** Theme accent color as "rrggbb". */
+    String theme() {
+        String v = get("theme", DEFAULT_THEME).trim().toLowerCase(Locale.ROOT);
+        return v.matches("[0-9a-f]{6}") ? v : DEFAULT_THEME;
+    }
+    /** On-screen button size in percent, 50 to 150. */
+    int controlSize() {
+        try { return Math.max(50, Math.min(150, Integer.parseInt(get("ctl.size", "100")))); } catch (NumberFormatException e) { return 100; }
+    }
+    /** Saved place of one on-screen control as fractions of the screen width and height, or null for its usual place. */
+    float[] controlPos(String name) {
+        String v = get("ctl.pos." + name, "");
+        int c = v.indexOf(',');
+        if (c <= 0) return null;
+        try {
+            float x = Float.parseFloat(v.substring(0, c)), y = Float.parseFloat(v.substring(c + 1));
+            if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+            return new float[]{x, y};
+        } catch (NumberFormatException e) { return null; }
+    }
+    void setControlPos(String name, float fx, float fy) {
+        set("ctl.pos." + name, String.format(Locale.ROOT, "%.4f,%.4f", fx, fy));
+    }
+    /** Puts the on-screen controls back in their usual places and at their usual size. */
+    void resetControls() {
+        load();
+        p.keySet().removeIf(k -> k.toString().startsWith("ctl."));
+        save();
+    }
 
     static File saveDir(Context c) {
         File d = new File(c.getExternalFilesDir(null), "save/Rune Factory 4 Special");

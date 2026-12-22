@@ -15,6 +15,8 @@ std::atomic<bool> g_escape{false};  // second screen: the Escape tab was tapped
 std::atomic<bool> g_compOn{false}, g_compReady{false};  // ready: the game has started, so its folder is known
 static std::mutex g_m;
 static std::string g_snap;
+static std::atomic<int> g_snapSeq{0};  // goes up whenever the second screen data changes, so the phone only asks for it then
+int comp_seq() { return g_snapSeq.load(std::memory_order_relaxed); }
 
 // While the game changes scenes, old pointers can lead to reused memory, so only addresses inside its own memory count
 static bool ok(u64 p) { return !(p & 3) && greadable(p); }
@@ -168,7 +170,10 @@ void comp_tick(int frame) {
   if (g_escape.exchange(false)) if (u64 t = find("f_menu")) if (u64 m = ptr(t + 0xb0)) *(u32*)(m + 0x398) |= 0x200000;  // the same flag the game's own Escape button sets
   if (!g_compOn || frame % 4) return;
   std::string s = snapshot();
-  std::lock_guard<std::mutex> l(g_m); g_snap.swap(s);
+  {
+    std::lock_guard<std::mutex> l(g_m);
+    if (s != g_snap) { g_snap.swap(s); g_snapSeq.fetch_add(1, std::memory_order_relaxed); }
+  }
 }
 std::string comp_state() { std::lock_guard<std::mutex> l(g_m); return g_snap; }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds dist/rf4s-port.apk without Gradle. Works in Git Bash on Windows, and in bash on Linux and macOS.
+# Builds dist/runefactory4s.apk without Gradle. Works in Git Bash on Windows, and in bash on Linux and macOS.
 # Needs: JDK 11 or newer, CMake, Ninja, and the Android SDK with build-tools, platform and NDK (see README.md).
 set -e
 cd "$(dirname "$0")/.."
@@ -36,6 +36,6 @@ cp $B/base.apk $B/u.apk
 # Your own debug key, made on the first build. It is not in the repository; keep it to be able to update your installed app.
 K=android/debug.keystore
 [ -f $K ] || keytool -genkeypair -keystore $K -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
-java -jar "$BT/lib/apksigner.jar" sign --ks $K --ks-pass pass:android --out dist/rf4s-port.apk $B/a.apk
-java -jar "$BT/lib/apksigner.jar" verify dist/rf4s-port.apk
-ls -l dist/rf4s-port.apk
+java -jar "$BT/lib/apksigner.jar" sign --ks $K --ks-pass pass:android --out dist/runefactory4s.apk $B/a.apk
+java -jar "$BT/lib/apksigner.jar" verify dist/runefactory4s.apk
+ls -l dist/runefactory4s.apk

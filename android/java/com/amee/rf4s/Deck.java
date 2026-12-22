@@ -1,4 +1,4 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import java.util.ArrayList;
 import java.util.HashMap;

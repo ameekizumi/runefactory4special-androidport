@@ -1,4 +1,4 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import android.app.Activity;
 import android.view.Gravity;
@@ -84,7 +84,7 @@ final class Cheats {
     private static final int POINTS_MAX = 99999, TOURISTS_MAX = 99999999;
 
     private void head(String s) {
-        TextView t = Ui.text(a, s, 18, 0xffe9d9a6);
+        TextView t = Ui.text(a, s, 18, Ui.FOCUS);
         t.setPadding(Ui.dp(a, 4), Ui.dp(a, 20), 0, 0);
         l.addView(t);
     }
@@ -100,7 +100,7 @@ final class Cheats {
             int n = get(id);
             boolean on = n != v[0];
             b.setText((on ? "✓  " : "") + name + ": " + (kind == ON ? on ? "On" : "Off" : n == 100 ? "Normal" : n % 100 == 0 ? "x" + n / 100 : "x" + n / 100f));
-            b.setTextColor(on ? 0xff9fe3bf : Ui.TEXT);
+            b.setTextColor(on ? Ui.OK : Ui.TEXT);
         };
         b.setOnClickListener(x -> {
             int n = get(id), i = 0;

@@ -1,4 +1,4 @@
-package com.rama.rf4s;
+package com.amee.rf4s;
 
 import android.app.Presentation;
 import android.content.Context;
@@ -69,6 +69,7 @@ final class SecondScreen extends Presentation {
         private Handler work;
         private Canvas c;
         private String state = "";
+        private int stateSeq = -1;
         private boolean running, moved, dirty;
         private float downY;
 
@@ -77,6 +78,7 @@ final class SecondScreen extends Presentation {
         void start() {
             if (running) return;
             running = true;
+            stateSeq = -1;
             thread = new HandlerThread("second screen"); thread.start();
             work = new Handler(thread.getLooper());
             ui.post(tick);
@@ -93,8 +95,13 @@ final class SecondScreen extends Presentation {
         private final Runnable tick = new Runnable() {
             @Override public void run() {
                 if (!running) return;
-                String now = GameActivity.nativeState(true);
-                if (!now.equals(state)) { state = now; deck.s = Deck.State.read(now); dirty = true; }
+                // the game keeps its data ready; only ask for the text when it really changed, so an idle screen costs almost nothing
+                int seq = GameActivity.nativeStateSeq();
+                if (seq != stateSeq) {
+                    stateSeq = seq;
+                    String now = GameActivity.nativeState(true);
+                    if (!now.equals(state)) { state = now; deck.s = Deck.State.read(now); dirty = true; }
+                }
                 if (dirty || deck.moving()) { dirty = false; invalidate(); }
                 ui.postDelayed(this, 33);
             }

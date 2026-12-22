@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rama.rf4s" android:versionCode="10" android:versionName="0.6.7" android:installLocation="auto">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amee.rf4s" android:versionCode="11" android:versionName="0.7.0" android:installLocation="auto">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
   <uses-feature android:glEsVersion="0x00030002" android:required="true" />
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -7,7 +7,7 @@
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
   <uses-permission android:name="android.permission.VIBRATE" />
-  <application android:label="RF4S Port" android:icon="@mipmap/icon" android:allowBackup="false" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true"
+  <application android:label="Rune Factory 4S" android:icon="@mipmap/icon" android:allowBackup="false" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true"
       android:theme="@style/App" android:hardwareAccelerated="true" android:largeHeap="true" android:isGame="true" android:appCategory="game">
     <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
@@ -20,6 +20,6 @@
         android:alwaysRetainTaskState="true" android:theme="@style/Game"
         android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
     <activity android:name=".SecondActivity" android:process=":game" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:theme="@style/Game"
-        android:taskAffinity="com.rama.rf4s.second" android:resizeableActivity="true" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
+        android:taskAffinity="com.amee.rf4s.second" android:resizeableActivity="true" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
   </application>
 </manifest>
