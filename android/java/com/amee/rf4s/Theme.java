@@ -94,7 +94,7 @@ final class Theme {
         }
 
         String[] names = {"Hue", "Saturation", "Brightness"};
-        int[] maxes = {360, 100, 95};  // brightness runs from 5% to 100%
+        int[] maxes = {359, 100, 95};  // brightness runs from 5% to 100%
         int[] cur = {Math.round(hsv[0]), Math.round(hsv[1] * 100), Math.round(hsv[2] * 100) - 5};
         for (int i = 0; i < 3; i++) {
             final int k = i;
@@ -111,7 +111,7 @@ final class Theme {
             row.addView(s, new LinearLayout.LayoutParams(0, -2, 1));
             s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
-                    if (k == 0) hsv[0] = v;
+                    if (k == 0) hsv[0] = Math.min(359, v);
                     else if (k == 1) hsv[1] = v / 100f;
                     else hsv[2] = (v + 5) / 100f;
                     show.run();
