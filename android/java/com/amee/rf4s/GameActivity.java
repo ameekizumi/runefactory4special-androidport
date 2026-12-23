@@ -4,6 +4,7 @@ import android.app.ActivityOptions;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
 import android.os.Bundle;
@@ -30,7 +31,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.libsdl.app.SDLActivity;
 
-public final class GameActivity extends SDLActivity implements InputManager.InputDeviceListener, TouchPad.Listener {
+public final class GameActivity extends SDLActivity implements InputManager.InputDeviceListener, TouchPad.Listener, SettingsUi.Host {
     static native void nativeSetLayout(boolean nintendo);
     static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePauseGame(boolean paused);
@@ -50,6 +51,9 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private boolean started;
     private boolean editingLayout;  // the player is moving the on-screen buttons around
     private View editorReturn;      // the menu button that had the focus before the layout editor
+    private View settingsOverlay;   // the full settings screen over the paused game
+    private SettingsUi settingsUi;
+    private boolean menuStale;      // the pause menu must be built again (language or theme changed)
     private final int[] touch = new int[7];  // what the on-screen buttons hold down
     private int tabs;  // what the second screen holds down
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -57,7 +61,9 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
     @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
-        List<String> a = new ArrayList<>(Arrays.asList("game=" + set.game(), "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
+        // with the Indonesian mod on, the game reads a folder of links that adds the mod files under Bundle/00_mods
+        String gameDir = IdMod.gameDir(this, set.game(), set.modId());
+        List<String> a = new ArrayList<>(Arrays.asList("game=" + gameDir, "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }
@@ -68,6 +74,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected void onCreate(Bundle b) {
         set = new Settings(this);
         Ui.apply(set);
+        L.apply(set);
         super.onCreate(b);
         if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
         current = this;
@@ -167,6 +174,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private void showPad() {
         boolean on = set.touch().equals("on") || (set.touch().equals("auto") && !gamepadConnected());
         if (!on && pad.getVisibility() == View.VISIBLE) pad.release();
+        if (settingsOverlay != null) on = false;  // hidden behind the full settings screen
         pad.setVisibility(on ? View.VISIBLE : View.GONE);  // stays visible behind the menu, to see the opacity
     }
     @Override public void onInputDeviceAdded(int id) { showPad(); }
@@ -179,7 +187,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     @Override public void padTouch(MotionEvent e) {
         // a touch that missed every on-screen control: the game's own touch screen, handled exactly as if the pad were hidden
-        if (mSurface != null) mSurface.dispatchTouchEvent(e);
+        if (mSurface != null && !editingLayout && settingsOverlay == null) mSurface.dispatchTouchEvent(e);
     }
     @Override public void padSelect(int element) {
         selectedElement = element;
@@ -188,11 +196,86 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void padMoved(int element) {
         if (editingLayout) positionEditorPanel();
     }
-    @Override public void padMenu() { openMenu(); }
+    @Override public void padMenu() { if (settingsOverlay == null) openMenu(); }
+
+    // ---- the full settings screen that covers the paused game (Host of SettingsUi)
+    @Override public boolean inGame() { return true; }
+    @Override public void onBack() { closeFullSettings(); }
+    @Override public void onRebuild() {
+        Ui.apply(set);
+        L.apply(set);
+        menuStale = true;
+        if (settingsOverlay != null) {
+            ViewGroup parent = (ViewGroup) settingsOverlay.getParent();
+            parent.removeView(settingsOverlay);
+            settingsOverlay = null;
+            settingsUi = null;
+            openFullSettings();
+        }
+    }
+    @Override public void onSetting(String key) {
+        if ("layout".equals(key)) {
+            boolean n = set.layout().equals("nintendo");
+            nativeSetLayout(n);
+            pad.setNintendo(n);
+        } else if ("touch".equals(key)) {
+            showPad();
+        } else if ("second".equals(key)) {
+            showSecond();
+        }
+    }
+    @Override public void onRestartGame() { restartGame(); }
+    @Override public void onStartGame() { }
+    @Override public void onChooseGame() { }
+    @Override public void onImportSaves() { }
+    @Override public void onExportSaves() { }
+    @Override public void onMessage(String s) { }
+
+    private void openFullSettings() {
+        if (settingsOverlay != null || pad == null) return;
+        nativePauseGame(true);
+        if (menu != null) menu.setVisibility(View.INVISIBLE);
+        pad.release();
+        pad.setVisibility(View.GONE);
+        settingsUi = new SettingsUi(this, set, this);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setBackgroundColor(Ui.BG);
+        wrap.addView(settingsUi.root(), new FrameLayout.LayoutParams(-1, -1));
+        addContentView(wrap, new FrameLayout.LayoutParams(-1, -1));
+        settingsOverlay = wrap;
+    }
+    private void closeFullSettings() {
+        if (settingsOverlay == null) return;
+        ((ViewGroup) settingsOverlay.getParent()).removeView(settingsOverlay);
+        settingsOverlay = null;
+        settingsUi = null;
+        showPad();
+        if (menu != null) {
+            if (menuStale) { menuStale = false; reopenMenu(); return; }
+            menu.setVisibility(View.VISIBLE);
+        } else {
+            nativePauseGame(false);
+        }
+    }
+    /** Closes this game and starts a new one, now with the new settings (cheats, the Indonesian mod, ...). */
+    private void restartGame() {
+        Intent i = new Intent(this, GameActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(i);
+        finish();  // onDestroy ends this game process so the next start is fresh
+    }
 
     // ---- Android Back opens the menu
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         boolean back = e.getKeyCode() == KeyEvent.KEYCODE_BACK && (e.getFlags() & KeyEvent.FLAG_FALLBACK) == 0;
+        if (settingsOverlay != null) {
+            if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+                if (e.getAction() == KeyEvent.ACTION_UP) { if (!settingsUi.onBack()) closeFullSettings(); }
+                return true;
+            }
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) e = new KeyEvent(e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER);
+            return getWindow().superDispatchKeyEvent(e);
+        }
         if (editingLayout) {  // Back saves and finishes, gamepad B cancels
             if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
                 if (e.getAction() == KeyEvent.ACTION_UP) {
@@ -218,46 +301,52 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         return super.dispatchKeyEvent(e);
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        return menu != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
+        return menu != null || settingsOverlay != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
     }
     @Override public void onBackPressed() {
-        if (editingLayout) saveLayoutAndClose();
+        if (settingsOverlay != null) { if (!settingsUi.onBack()) closeFullSettings(); }
+        else if (editingLayout) saveLayoutAndClose();
         else if (menu != null) menuUp();
         else openMenu();
     }
 
     private void openMenu() {
-        if (menu != null || pad == null) return;
+        if (menu != null || pad == null || settingsOverlay != null) return;
         nativePauseGame(true);
         FrameLayout dim = new FrameLayout(this);
         dim.setBackgroundColor(0xb0000000); dim.setClickable(true);
         ScrollView sc = new ScrollView(this);
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(this, 24);
-        l.setPadding(p, p, p, p);
-        l.addView(Ui.text(this, "Game paused", 22, Ui.TEXT));
-        View first = Ui.button(this, "Resume", true, v -> closeMenu());
+        LinearLayout l = Ui.column(this);
+        l.setBackgroundColor(Ui.BG);
+        int p = Ui.dp(this, 18);
+        l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 28));
+        l.addView(Ui.heading(this, L.t("Game paused", "Game dijeda"), 22));
+        View first = Ui.button(this, L.t("Resume", "Lanjutkan"), true, v -> closeMenu());
         l.addView(first);
-        choice(l, "Button layout", "layout", new String[]{"xbox", "nintendo"}, new String[]{"Xbox", "Nintendo"});
-        choice(l, "Touch buttons", "touch", new String[]{"auto", "on", "off"}, new String[]{"Only without a gamepad", "Always", "Never"});
+        l.addView(Ui.sectionLabel(this, L.t("Controls", "Kontrol")));
+        choice(l, L.t("Button layout", "Layout tombol"), "layout", new String[]{"xbox", "nintendo"}, new String[]{"Xbox", "Nintendo"});
+        choice(l, L.t("Touch buttons", "Tombol sentuh"), "touch", new String[]{"auto", "on", "off"},
+            new String[]{L.t("Only without a gamepad", "Hanya tanpa gamepad"), L.t("Always", "Selalu"), L.t("Never", "Tidak pernah")});
         opacity(l, dim);
-        choice(l, "Second screen", "second", new String[]{"off", "on"}, new String[]{"Off", "On"});
-        choice(l, "Show frame rate", "fps", new String[]{"off", "on"}, new String[]{"Off", "On"});
-        l.addView(Ui.button(this, "Controller layout…", false, v -> openLayoutPage(sc)));
-        l.addView(Ui.button(this, "Theme color: " + Theme.label(set), false, v ->
+        choice(l, L.t("Second screen", "Layar kedua"), "second", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
+        choice(l, L.t("Show frame rate", "Tampilkan FPS"), "fps", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
+        l.addView(Ui.actionRow(this, L.t("Controller layout", "Layout kontrol"), L.t("Move the buttons, change their size", "Geser tombol, ubah ukurannya"), v -> openLayoutPage(sc)));
+        l.addView(Ui.sectionLabel(this, L.t("Appearance and more", "Tampilan dan lainnya")));
+        l.addView(Ui.actionRow(this, L.t("Theme color", "Warna tema"), Theme.label(set), v ->
             Theme.pick(this, set, () -> { Ui.apply(set); ui.post(this::reopenMenu); })));
-        l.addView(Ui.button(this, "Cheats", false, v -> openCheats(sc)));
-        l.addView(Ui.button(this, "Quit game (save first)", false, v -> finish()));
-        sc.addView(l); sc.setBackgroundColor(Ui.BG);
-        dim.addView(sc, new FrameLayout.LayoutParams(Ui.dp(this, 420), -1, Gravity.END));
+        l.addView(Ui.actionRow(this, L.t("Cheats for this session", "Cheat untuk sesi ini"), L.t("Money, items and more while playing", "Uang, item, dan lainnya saat bermain"), v -> openCheats(sc)));
+        l.addView(Ui.actionRow(this, L.t("More settings", "Setelan lebih banyak"), L.t("Mod Indonesia, language, saves and startup cheats", "Mod Indonesia, bahasa, save, dan cheat awal"), v -> openFullSettings()));
+        l.addView(Ui.sectionLabel(this, L.t("Game", "Game")));
+        l.addView(Ui.actionRow(this, L.t("Quit game", "Keluar dari game"), L.t("Save in the game first", "Simpan di game dulu"), v -> finish()));
+        sc.addView(l);
+        dim.addView(sc, new FrameLayout.LayoutParams(Ui.dp(this, 430), -1, Gravity.END));
         addContentView(dim, new FrameLayout.LayoutParams(-1, -1));
         menu = dim;
         pad.release();
         showPad();
         first.requestFocus();
     }
-    /** Rebuilds the open menu, so a new theme color shows at once. The game stays paused. */
+    /** Rebuilds the open menu, so a new theme color or language shows at once. The game stays paused. */
     private void reopenMenu() {
         if (menu == null) return;
         menuBack = null;
@@ -272,14 +361,10 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         showLayoutPage(sc, sc.getChildAt(0), getCurrentFocus());
     }
     private void showLayoutPage(ScrollView sc, View mainPage, View from) {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(this, 24);
-        l.setPadding(p, p, p, p);
-        l.addView(Ui.text(this, "Controller layout", 22, Ui.TEXT));
-        TextView note = Ui.text(this, "Move a control to a comfortable place and pick it to change its size. Changes are kept when you choose Save in the moving screen.", 14, Ui.DIM);
-        note.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
-        l.addView(note);
+        LinearLayout l = Ui.column(this);
+        l.setBackgroundColor(Ui.BG);
+        int p = Ui.dp(this, 18);
+        l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 24));
         menuBack = () -> {
             menuBack = null;
             if (menu != null) menu.setBackgroundColor(0xb0000000);
@@ -287,17 +372,17 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             if (from != null) from.requestFocus();
         };
         if (menu != null) menu.setBackgroundColor(0x60000000);  // let the buttons be seen behind the menu
-        View back = Ui.button(this, "Back to the menu", true, v -> menuBack.run());
-        l.addView(back);
-        l.addView(Ui.button(this, "Move the buttons around", false, v -> openLayoutEditor()));
-        l.addView(Ui.button(this, "Reset to the default layout", false, v -> {
+        l.addView(Ui.topBar(this, L.t("Controller layout", "Layout kontrol"), v -> menuBack.run()));
+        l.addView(Ui.note(this, L.t("Move a control to a comfortable place and pick it to change its size. Changes are kept when you choose Save in the moving screen.",
+            "Geser kontrol ke tempat yang nyaman lalu ketuk untuk mengubah ukurannya. Perubahan disimpan saat kamu memilih Save di layar penggeseran.")));
+        l.addView(Ui.actionRow(this, L.t("Move the buttons around", "Geser tombol-tombol"), L.t("Drag a control; Save keeps the changes", "Geser kontrol; Save menyimpan perubahan"), v -> openLayoutEditor()));
+        l.addView(Ui.actionRow(this, L.t("Reset to the default layout", "Kembalikan ke layout bawaan"), L.t("Places and sizes of every control", "Posisi dan ukuran semua kontrol"), v -> {
             set.resetControls();
             pad.reloadLayout();
             pad.setAlpha(set.opacity() / 100f);
             ui.post(() -> showLayoutPage(sc, mainPage, from));
         }));
         sc.removeAllViews(); sc.addView(l); sc.scrollTo(0, 0);
-        back.requestFocus();
     }
 
     // ---- the moving screen: drag the controls, change the size of the picked one, save or cancel
@@ -320,22 +405,15 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         pad.setEditing(true);
 
         FrameLayout holder = new FrameLayout(this);  // not clickable: touches outside the panel still reach the controls
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setCornerRadius(Ui.dp(this, 14));
-        g.setColor(0xf0000000 | (Ui.BG & 0x00ffffff));
-        g.setStroke(Ui.dp(this, 1), 0x55ffffff);
-        panel.setBackground(g);
+        LinearLayout panel = Ui.column(this);
+        panel.setBackground(Ui.round(this, 0xf0000000 | (Ui.BG & 0x00ffffff), 16, 0x55ffffff));
         int q = Ui.dp(this, 14);
         panel.setPadding(q, q, q, q);
-        editorTitle = Ui.text(this, "Drag a control to move it", 15, Ui.TEXT);
+        editorTitle = Ui.medium(this, L.t("Drag a control to move it", "Geser kontrol untuk memindahkannya"), 15, Ui.TEXT);
         editorTitle.setGravity(Gravity.CENTER);
         panel.addView(editorTitle);
-        editorSize = new SeekBar(this);
-        editorSize.setMax(24);  // 40% to 160% in steps of 5
+        editorSize = Ui.seekBar(this, 24, 12);  // 40% to 160% in steps of 5
         editorSize.setVisibility(View.GONE);
-        editorSize.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         editorSize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
                 if (editorSync || selectedElement < 0) return;
@@ -349,14 +427,9 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         panel.addView(editorSize);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        Button save = Ui.button(this, "Save", true, v -> saveLayoutAndClose());
-        Button cancel = Ui.button(this, "Cancel", false, v -> cancelLayoutEditor());
-        for (Button b : new Button[]{save, cancel}) {
-            b.setGravity(Gravity.CENTER); b.setTextSize(15); b.setPadding(0, 0, 0, 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1);
-            lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3), 0);
-            row.addView(b, lp);
-        }
+        row.setPadding(0, Ui.dp(this, 4), 0, 0);
+        row.addView(Ui.rowButton(this, L.t("Save", "Simpan"), true, v -> saveLayoutAndClose()));
+        row.addView(Ui.rowButton(this, L.t("Cancel", "Batal"), false, v -> cancelLayoutEditor()));
         panel.addView(row);
         int width = Math.min(Ui.dp(this, 330), getResources().getDisplayMetrics().widthPixels * 2 / 3);
         holder.addView(panel, new FrameLayout.LayoutParams(width, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
@@ -378,7 +451,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (editorTitle == null || editorSize == null) return;
         editorSync = true;
         if (element < 0) {
-            editorTitle.setText("Drag a control to move it");
+            editorTitle.setText(L.t("Drag a control to move it", "Geser kontrol untuk memindahkannya"));
             editorSize.setVisibility(View.GONE);
         } else {
             int pct = pad.elementSize(element);
@@ -416,55 +489,53 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (editorReturn != null && menu != null) editorReturn.requestFocus();
         editorReturn = null;
     }
-    /** Shows the cheats in place of the menu; Back returns to the menu. */
+    /** Shows the cheats for this session in place of the menu; Back returns to the menu. */
     private void openCheats(ScrollView sc) {
         View main = sc.getChildAt(0);
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(this, 24);
-        l.setPadding(p, p, p, p);
-        l.addView(Ui.text(this, "Cheats", 22, Ui.TEXT));
+        LinearLayout l = Ui.column(this);
+        l.setBackgroundColor(Ui.BG);
+        int p = Ui.dp(this, 18);
+        l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 24));
         View from = getCurrentFocus();
         menuBack = () -> { menuBack = null; sc.removeAllViews(); sc.addView(main); sc.scrollTo(0, main.getHeight()); if (from != null) from.requestFocus(); };
-        View back = Ui.button(this, "Back to the menu", true, v -> menuBack.run());
-        l.addView(back);
+        l.addView(Ui.topBar(this, L.t("Cheats", "Cheat"), v -> menuBack.run()));
         Cheats.fill(this, l, null);
         sc.removeAllViews(); sc.addView(l); sc.scrollTo(0, 0);
-        back.requestFocus();
     }
     private void choice(LinearLayout l, String name, String key, String[] vals, String[] names) {
-        Button b = Ui.button(this, "", false, null);
-        b.setText(name + ": " + names[Math.max(0, Arrays.asList(vals).indexOf(set.get(key, vals[0])))]);
-        b.setOnClickListener(v -> {
-            int i = (Arrays.asList(vals).indexOf(set.get(key, vals[0])) + 1) % vals.length;
-            set.set(key, vals[i]);
-            b.setText(name + ": " + names[i]);
+        int start = Math.max(0, Arrays.asList(vals).indexOf(set.get(key, vals[0])));
+        final int[] idx = {start};
+        Ui.ChoiceRow row = Ui.choiceRow(this, name, null, names[start], null);
+        row.view.setOnClickListener(v -> {
+            idx[0] = (idx[0] + 1) % vals.length;
+            set.set(key, vals[idx[0]]);
+            row.value.setText(names[idx[0]]);
             boolean n = set.layout().equals("nintendo");
             nativeSetLayout(n);
             pad.setNintendo(n);
             showPad();
             showSecond();
         });
-        l.addView(b);
+        l.addView(row.view);
     }
     private void opacity(LinearLayout l, View dim) {
-        TextView t = Ui.text(this, "Touch button opacity: " + set.opacity() + "%", 16, Ui.TEXT);
-        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), 0, 0);
-        SeekBar s = new SeekBar(this);
-        s.setMax(18); s.setProgress(set.opacity() / 5 - 2); s.setKeyProgressIncrement(1);  // 10% to 100% in steps of 5
-        s.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 12));
+        LinearLayout card = Ui.card(this);
+        TextView t = Ui.medium(this, L.t("Touch button opacity: ", "Kecerahan tombol sentuh: ") + set.opacity() + "%", 15, Ui.TEXT);
+        card.addView(t);
+        SeekBar s = Ui.seekBar(this, 18, set.opacity() / 5 - 2);  // 10% to 100% in steps of 5
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
                 int o = 10 + v * 5;
-                t.setText("Touch button opacity: " + o + "%");
+                t.setText(L.t("Touch button opacity: ", "Kecerahan tombol sentuh: ") + o + "%");
                 pad.setAlpha(o / 100f);
                 dim.setBackgroundColor(0x30000000);  // show the buttons as they will look
                 if (user) set.set("opacity", "" + o);
             }
             @Override public void onStartTrackingTouch(SeekBar b) { }
-            @Override public void onStopTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { dim.setBackgroundColor(0xb0000000); }
         });
-        l.addView(t); l.addView(s);
+        card.addView(s, new LinearLayout.LayoutParams(-1, -2));
+        l.addView(card);
     }
     private void menuUp() { if (menuBack != null) menuBack.run(); else closeMenu(); }
     private void closeMenu() {
@@ -479,6 +550,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         menuBack = null;
         ((ViewGroup) menu.getParent()).removeView(menu);
         menu = null;
+        menuStale = false;
         showPad();
         mSurface.requestFocus();
         nativePauseGame(false);

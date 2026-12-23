@@ -35,23 +35,21 @@ final class Theme {
 
     /** Opens the color picker. {@code changed} runs after a color was saved. */
     static void pick(Activity a, Settings set, Runnable changed) {
-        LinearLayout l = new LinearLayout(a);
-        l.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout l = Ui.column(a);
         int p = Ui.dp(a, 20);
-        l.setPadding(p, Ui.dp(a, 8), p, 0);
+        l.setPadding(p, Ui.dp(a, 4), p, 0);
 
         final float[] hsv = new float[3];
         Color.colorToHSV(0xff000000 | Integer.parseInt(set.theme(), 16), hsv);
 
+        final GradientDrawable sg = Ui.round(a, 0, 16, 0x33ffffff);
         final View swatch = new View(a);
-        final GradientDrawable sg = new GradientDrawable();
-        sg.setCornerRadius(Ui.dp(a, 12));
         swatch.setBackground(sg);
         l.addView(swatch, new LinearLayout.LayoutParams(-1, Ui.dp(a, 56)));
 
-        final TextView hex = Ui.text(a, "", 15, Ui.TEXT);
+        final TextView hex = Ui.medium(a, "", 16, Ui.TEXT);
         hex.setGravity(Gravity.CENTER);
-        hex.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
+        hex.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 4));
         l.addView(hex);
 
         final SeekBar[] bars = new SeekBar[3];
@@ -61,25 +59,24 @@ final class Theme {
             hex.setText("#" + hex(c));
         };
 
-        // ready made colors: two rows of five
+        l.addView(Ui.sectionLabel(a, L.t("Ready made colors", "Warna siap pakai")));
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(a);
             row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, Ui.dp(a, 6), 0, 0);
             for (int i = 0; i < 5; i++) {
                 final int c = PRESETS[r * 5 + i];
                 Button b = new Button(a);
-                GradientDrawable g = new GradientDrawable();
-                g.setCornerRadius(Ui.dp(a, 10));
-                g.setColor(0xff000000 | c);
-                g.setStroke(Ui.dp(a, c == (0xff000000 | Color.HSVToColor(hsv)) ? 4 : 1), 0x66ffffff);
+                GradientDrawable g = Ui.round(a, 0xff000000 | c, 11, c == (0xff000000 | Color.HSVToColor(hsv)) ? Ui.FOCUS : 0x33ffffff);
                 b.setBackground(g);
                 b.setStateListAnimator(null);
                 b.setText("");
-                b.setContentDescription("Color #" + hex(c));
-                b.setMinimumHeight(Ui.dp(a, 44));
+                b.setContentDescription(L.t("Color ", "Warna ") + "#" + hex(c));
+                b.setMinimumHeight(Ui.dp(a, 46));
                 b.setPadding(0, 0, 0, 0);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(a, 44), 1);
-                lp.setMargins(Ui.dp(a, 3), Ui.dp(a, 4), Ui.dp(a, 3), Ui.dp(a, 4));
+                b.setFocusable(true);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1);
+                lp.setMargins(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0);
                 b.setLayoutParams(lp);
                 b.setOnClickListener(v -> {
                     Color.colorToHSV(0xff000000 | c, hsv);
@@ -93,7 +90,8 @@ final class Theme {
             l.addView(row);
         }
 
-        String[] names = {"Hue", "Saturation", "Brightness"};
+        l.addView(Ui.sectionLabel(a, L.t("Any color", "Warna bebas")));
+        String[] names = {L.t("Hue", "Hue"), L.t("Saturation", "Saturasi"), L.t("Brightness", "Kecerahan")};
         int[] maxes = {359, 100, 95};  // brightness runs from 5% to 100%
         int[] cur = {Math.round(hsv[0]), Math.round(hsv[1] * 100), Math.round(hsv[2] * 100) - 5};
         for (int i = 0; i < 3; i++) {
@@ -101,13 +99,11 @@ final class Theme {
             LinearLayout row = new LinearLayout(a);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(a, 4), 0, 0);
             TextView t = Ui.text(a, names[i], 15, Ui.DIM);
             t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 96), -2));
             row.addView(t);
-            SeekBar s = new SeekBar(a);
-            s.setMax(maxes[i]);
-            s.setProgress(Math.max(0, Math.min(maxes[i], cur[i])));
-            s.setKeyProgressIncrement(1);
+            SeekBar s = Ui.seekBar(a, maxes[i], cur[i]);
             row.addView(s, new LinearLayout.LayoutParams(0, -2, 1));
             s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
@@ -125,17 +121,17 @@ final class Theme {
         show.run();
 
         new AlertDialog.Builder(a)
-            .setTitle("Theme color")
+            .setTitle(L.t("Theme color", "Warna tema"))
             .setView(l)
-            .setPositiveButton("Apply", (d, w) -> {
+            .setPositiveButton(L.t("Apply", "Terapkan"), (d, w) -> {
                 set.set("theme", hex(Color.HSVToColor(hsv)));
                 changed.run();
             })
-            .setNeutralButton("Default", (d, w) -> {
+            .setNeutralButton(L.t("Default", "Bawaan"), (d, w) -> {
                 set.set("theme", Settings.DEFAULT_THEME);
                 changed.run();
             })
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(L.t("Cancel", "Batal"), null)
             .show();
     }
 }

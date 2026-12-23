@@ -1,0 +1,246 @@
+package com.amee.rf4s;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.Arrays;
+
+/**
+ * The full settings screen. It is the start screen when the game folder is not found yet, and the "More settings" screen
+ * that covers the running game (which stays paused). Choices that need a new start of the game ask first.
+ */
+final class SettingsUi {
+    interface Host {
+        /** true while the game is running under this screen */
+        boolean inGame();
+        void onBack();
+        /** language or theme changed: the screen is built again */
+        void onRebuild();
+        /** a setting that can also be applied live (layout, touch, second screen, fps, mod) changed */
+        void onSetting(String key);
+        void onRestartGame();
+        void onStartGame();
+        void onChooseGame();
+        void onImportSaves();
+        void onExportSaves();
+        void onMessage(String s);
+    }
+
+    private static final int PAGE_MAIN = 0, PAGE_CHEATS = 1;
+    private final Activity a;
+    private final Settings set;
+    private final Host host;
+    private final FrameLayout root;
+    private int page = PAGE_MAIN;
+    private String cheatSnapshot = "";
+
+    SettingsUi(Activity a, Settings set, Host host) {
+        this.a = a; this.set = set; this.host = host;
+        root = new FrameLayout(a);
+        root.setBackgroundColor(Ui.BG);
+        show(PAGE_MAIN);
+    }
+    View root() { return root; }
+    /** Builds the open page again, for example after a setting or a file changed. */
+    void refresh() { show(page); }
+    /** Back button or Android Back: true when a page took it. */
+    boolean onBack() {
+        if (page == PAGE_CHEATS) { show(PAGE_MAIN); return true; }
+        return false;
+    }
+
+    private void show(int p) {
+        page = p;
+        root.removeAllViews();
+        root.addView(p == PAGE_MAIN ? mainPage() : cheatsPage(), new FrameLayout.LayoutParams(-1, -1));
+    }
+    private View scroll(View body) {
+        ScrollView s = new ScrollView(a);
+        s.setFillViewport(true);
+        FrameLayout f = new FrameLayout(a);
+        int w = Math.min(Ui.dp(a, 680), a.getResources().getDisplayMetrics().widthPixels);
+        f.addView(body, new FrameLayout.LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL));
+        s.addView(f);
+        return s;
+    }
+    private LinearLayout pageColumn() {
+        LinearLayout col = Ui.column(a);
+        col.setBackgroundColor(Ui.BG);
+        int p = Ui.dp(a, 16);
+        col.setPadding(p, 0, p, Ui.dp(a, 36));
+        return col;
+    }
+
+    // ---- main page
+    private View mainPage() {
+        LinearLayout col = pageColumn();
+        boolean inGame = host.inGame();
+        col.addView(Ui.topBar(a, inGame ? L.t("More settings", "Setelan lebih banyak") : "Rune Factory 4 Special", inGame ? v -> host.onBack() : null));
+
+        // game folder and saves
+        col.addView(Ui.sectionLabel(a, L.t("Game", "Permainan")));
+        if (!inGame) {
+            String e = GameFiles.problem(set.game());
+            LinearLayout card = Ui.card(a);
+            card.addView(Ui.medium(a, (e == null ? "✔  " : "○  ") + (e == null ? L.t("Game folder loaded", "Folder game siap") : L.t("Game folder not found", "Folder game belum ditemukan")), 16, e == null ? Ui.OK : Ui.TEXT));
+            TextView det = Ui.text(a, e == null ? set.game() : e, 13, Ui.DIM);
+            det.setPadding(0, Ui.dp(a, 6), 0, 0);
+            det.setLineSpacing(0, 1.15f);
+            card.addView(det);
+            col.addView(card);
+            Button start = Ui.button(a, L.t("Start game", "Mulai bermain"), true, v -> {
+                if (GameFiles.problem(set.game()) == null) host.onStartGame(); else chooseGame();
+            });
+            if (e != null) start.setAlpha(0.5f);
+            col.addView(start);
+            col.addView(Ui.actionRow(a, L.t("Choose the PC game folder", "Pilih folder game PC"),
+                set.game().isEmpty() ? L.t("Not chosen yet", "Belum dipilih") : set.game(),
+                v -> chooseGame()));
+        } else {
+            LinearLayout card = Ui.card(a);
+            card.addView(Ui.medium(a, "✔  " + L.t("Game running", "Game sedang berjalan"), 16, Ui.OK));
+            TextView det = Ui.text(a, L.t("The game stays paused under this screen. Settings that need a restart ask first.",
+                "Game tetap dijeda di balik layar ini. Pengaturan yang butuh restart akan bertanya dulu."), 13, Ui.DIM);
+            det.setPadding(0, Ui.dp(a, 6), 0, 0);
+            det.setLineSpacing(0, 1.15f);
+            card.addView(det);
+            col.addView(card);
+        }
+        col.addView(Ui.sectionLabel(a, L.t("Saves", "Save")));
+        col.addView(Ui.actionRow(a, GameFiles.saveStatus(a), null, null));
+        if (!inGame) {
+            col.addView(Ui.actionRow(a, L.t("Import saves from a zip", "Impor save dari zip"),
+                L.t("Replaces saves with the same name", "Mengganti save dengan nama yang sama"), v -> {
+                    if (!GameFiles.hasFiles()) GameFiles.askFiles(a); else host.onImportSaves();
+                }));
+            col.addView(Ui.actionRow(a, L.t("Export saves to a zip", "Ekspor save ke zip"),
+                L.t("Backup or move them to your PC", "Backup atau pindahkan ke PC"), v -> host.onExportSaves()));
+        } else {
+            col.addView(Ui.note(a, L.t("Import and export saves are on the start screen when the game is not running.",
+                "Impor dan ekspor save ada di layar awal saat game tidak berjalan.")));
+        }
+
+        // controls
+        col.addView(Ui.sectionLabel(a, L.t("Controls", "Kontrol")));
+        choiceControl(col, L.t("Button layout", "Layout tombol"), L.t("The controller the game shows button pictures for", "Controller yang gambarnya dipakai game untuk tombol"),
+            "layout", new String[]{"xbox", "nintendo"}, new String[]{"Xbox", "Nintendo"});
+        choiceControl(col, L.t("Touch buttons", "Tombol sentuh"), L.t("Touches outside the controls still reach the game", "Sentuhan di luar tombol tetap diteruskan ke game"),
+            "touch", new String[]{"auto", "on", "off"},
+            new String[]{L.t("Only without a gamepad", "Hanya tanpa gamepad"), L.t("Always", "Selalu"), L.t("Never", "Tidak pernah")});
+        boolean hasSecond = SecondScreen.find(a, a.getWindowManager().getDefaultDisplay()) != null;
+        Ui.ToggleRow second = Ui.toggleRow(a, L.t("Second screen", "Layar kedua"),
+            hasSecond ? L.t("Map, clock, money and bag on the second display", "Peta, jam, uang, dan tas di layar kedua")
+                : L.t("No second display found", "Layar kedua tidak ditemukan"),
+            set.second(), (b, checked) -> { set.set("second", checked ? "on" : "off"); host.onSetting("second"); });
+        second.toggle.setEnabled(hasSecond || set.second());
+        col.addView(second.view);
+        Ui.ToggleRow fps = Ui.toggleRow(a, L.t("Show frame rate", "Tampilkan FPS"), null, set.get("fps", "off").equals("on"),
+            (b, checked) -> { set.set("fps", checked ? "on" : "off"); host.onSetting("fps"); });
+        col.addView(fps.view);
+        col.addView(Ui.note(a, L.t("Move buttons, change the size of each one and reset the layout from the in-game pause menu: Controller layout.",
+            "Geser tombol, ubah ukuran masing-masing, dan reset layout dari menu jeda dalam game: Controller layout.")));
+
+        // look
+        col.addView(Ui.sectionLabel(a, L.t("Appearance", "Tampilan")));
+        col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
+            Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
+        col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
+            set.lang().equals("id") ? "Bahasa Indonesia" : "English", v -> {
+                set.set("lang", set.lang().equals("id") ? "en" : "id");
+                L.apply(set);
+                host.onRebuild();
+            }).view);
+
+        // mod and cheats
+        col.addView(Ui.sectionLabel(a, L.t("Indonesian mod and cheats", "Mod Indonesia dan cheat")));
+        final boolean[] quiet = {false};
+        final Ui.ToggleRow[] modRow = new Ui.ToggleRow[1];
+        modRow[0] = Ui.toggleRow(a, L.t("Indonesian language mod", "Mod Bahasa Indonesia"),
+            L.t("Full Indonesian dialogue and menus (version " + IdMod.VERSION + ")", "Dialog dan menu Bahasa Indonesia lengkap (versi " + IdMod.VERSION + ")"),
+            set.modId(), null);
+        modRow[0].toggle.setOnCheckedChangeListener((b, checked) -> {
+            if (quiet[0]) return;
+            boolean was = set.modId();
+            if (checked == was) return;
+            set.set("mod_id", checked ? "on" : "off");
+            if (host.inGame()) {
+                confirmRestart(L.t("Turning the Indonesian mod on or off needs a new start of the game.",
+                    "Mengaktifkan atau mematikan mod Bahasa Indonesia perlu memulai ulang game."), () -> {
+                        set.set("mod_id", was ? "on" : "off");
+                        quiet[0] = true;
+                        modRow[0].toggle.setChecked(was);
+                        quiet[0] = false;
+                    });
+            }
+        });
+        col.addView(modRow[0].view);
+        col.addView(Ui.note(a, L.t("Made from the separate Bahasa Indonesia mod (1.3.2, Selphia L10N Project): the text archives and menu pictures are laid over the game files without changing the game folder. Needs a restart.",
+            "Dibuat dari mod Bahasa Indonesia terpisah (1.3.2, Selphia L10N Project): arsip teks dan gambar menu dipasang di atas file game tanpa mengubah folder game. Butuh restart.")));
+        col.addView(Ui.choiceRow(a, L.t("Cheats", "Cheat"),
+            L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
+            Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
+            v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
+        col.addView(Ui.note(a, L.t("Game version 0.8 · Rune Factory 4 Special Android port", "Versi aplikasi 0.8 · Port Android Rune Factory 4 Special")));
+        return scroll(col);
+    }
+
+    private void chooseGame() {
+        if (!GameFiles.askFiles(a)) host.onChooseGame();
+    }
+    private void choiceControl(LinearLayout col, String title, String sub, String key, String[] vals, String[] names) {
+        int start = Math.max(0, Arrays.asList(vals).indexOf(set.get(key, vals[0])));
+        final int[] idx = {start};
+        Ui.ChoiceRow row = Ui.choiceRow(a, title, sub, names[start], null);
+        row.view.setOnClickListener(v -> {
+            idx[0] = (idx[0] + 1) % vals.length;
+            set.set(key, vals[idx[0]]);
+            row.value.setText(names[idx[0]]);
+            host.onSetting(key);
+        });
+        col.addView(row.view);
+    }
+
+    // ---- cheats page
+    private View cheatsPage() {
+        LinearLayout col = pageColumn();
+        col.addView(Ui.topBar(a, L.t("Cheats", "Cheat"), v -> show(PAGE_MAIN)));
+        if (host.inGame()) col.addView(Ui.note(a, L.t("Every change here needs a new start of the game, so the game asks first.",
+            "Setiap perubahan di sini perlu memulai ulang game, jadi game akan bertanya dulu.")));
+        String beforeAll = Cheats.chosen(set);
+        col.addView(Ui.button(a, L.t("Turn all cheats off", "Matikan semua cheat"), false, v -> {
+            String before = Cheats.chosen(set);
+            if (before.isEmpty()) return;
+            Cheats.clear(set);
+            if (host.inGame()) confirmRestart(L.t("Turning all cheats off needs a new start of the game.", "Mematikan semua cheat perlu memulai ulang game."),
+                () -> { Cheats.restore(set, before); show(PAGE_CHEATS); });
+            show(PAGE_CHEATS);
+        }));
+        LinearLayout list = Ui.column(a);
+        Cheats.fill(a, list, set, () -> {
+            if (!host.inGame()) return;
+            final String before = cheatSnapshot;
+            confirmRestart(L.t("Changing a cheat needs a new start of the game.", "Mengubah cheat perlu memulai ulang game."), () -> {
+                Cheats.restore(set, before);
+                show(PAGE_CHEATS);
+            });
+        });
+        col.addView(list);
+        return scroll(col);
+    }
+
+    private void confirmRestart(String why, Runnable onCancel) {
+        new AlertDialog.Builder(a)
+            .setTitle(L.t("Restart the game?", "Mulai ulang game?"))
+            .setMessage(why + "\n\n" + L.t("Restart now, or cancel to keep the old setting.", "Mulai ulang sekarang, atau batal untuk memakai pengaturan lama."))
+            .setPositiveButton(L.t("Restart now", "Mulai ulang"), (d, w) -> host.onRestartGame())
+            .setNegativeButton(L.t("Cancel", "Batal"), (d, w) -> { if (onCancel != null) onCancel.run(); })
+            .setOnCancelListener(d -> { if (onCancel != null) onCancel.run(); })
+            .show();
+    }
+}

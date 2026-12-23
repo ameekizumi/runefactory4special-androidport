@@ -22,7 +22,7 @@ cmake --build build/android
 
 B=build/apk; rm -rf build/apk; mkdir -p $B/classes $B/dex $B/lib/arm64-v8a $B/gen dist
 "$BT/aapt2$X" compile --dir android/res -o $B/res.zip
-"$BT/aapt2$X" link -o $B/base.apk -I "$J" --manifest android/AndroidManifest.xml $B/res.zip --java $B/gen
+"$BT/aapt2$X" link -o $B/base.apk -I "$J" --manifest android/AndroidManifest.xml -A android/assets $B/res.zip --java $B/gen
 find android/java $S/$SDL/android-project/app/src/main/java $B/gen -name '*.java' > $B/sources.txt
 javac -encoding UTF-8 -nowarn -source 11 -target 11 -classpath "$J" -d $B/classes @$B/sources.txt
 (cd $B/classes && jar cf ../classes.jar .)
