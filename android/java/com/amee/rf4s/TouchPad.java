@@ -115,25 +115,50 @@ final class TouchPad extends View {
         if (w == 0) return;
         if (gameRect.isEmpty()) gameRect.set(0, 0, w, h);
         String o = orient();
-        u = Math.min(h / 100f, w / 170f);  // 1 unit = 1% of the height on a 16:9 screen
-        float fx = w - 21 * u, fy = h - 24 * u, d = 11.5f * u;
-        for (int i = 0; i < 4; i++) baseR[i] = 7 * u;
-        for (int i = 4; i < 8; i++) baseR[i] = 6 * u;
-        for (int i = 8; i < 11; i++) baseR[i] = 4.5f * u;
-        baseR[STICK_E] = 14 * u;
-        baseR[DPAD_E] = 11 * u;
-        key(0, nintendo ? B : A, nintendo ? "B" : "A", fx, fy + d, baseR[0]);
-        key(1, nintendo ? A : B, nintendo ? "A" : "B", fx + d, fy, baseR[1]);
-        key(2, nintendo ? Y : X, nintendo ? "Y" : "X", fx - d, fy, baseR[2]);
-        key(3, nintendo ? X : Y, nintendo ? "X" : "Y", fx, fy - d, baseR[3]);
-        key(4, L1, nintendo ? "L" : "LB", 13 * u, 25 * u, baseR[4]);
-        key(5, L2, nintendo ? "ZL" : "LT", 13 * u, 10 * u, baseR[5]);
-        key(6, R1, nintendo ? "R" : "RB", w - 13 * u, 25 * u, baseR[6]);
-        key(7, R2, nintendo ? "ZR" : "RT", w - 13 * u, 10 * u, baseR[7]);
-        key(8, SELECT, "−", w / 2f - 12 * u, h - 7 * u, baseR[8]);
-        key(9, START, "+", w / 2f + 12 * u, h - 7 * u, baseR[9]);
-        key(10, MENU, "≡", w / 2f, 6 * u, baseR[10]);
-        float sx = 22 * u, sy = h - 24 * u, dx = 50 * u, dy = h - 15 * u;
+        // portrait: 1 unit = 1% of the width; landscape: 1% of the height on a 16:9 screen
+        u = portrait ? w / 170f : Math.min(h / 100f, w / 170f);
+        float fx, fy, d, sx, sy, dx, dy;
+        if (portrait) {
+            // portrait design: the game and the second screen sit on top, every control lives in the lower button area
+            for (int i = 0; i < 4; i++) baseR[i] = 0.042f * w;
+            for (int i = 4; i < 8; i++) baseR[i] = 0.045f * w;
+            baseR[8] = baseR[9] = 0.037f * w;
+            baseR[10] = 0.042f * w;
+            baseR[STICK_E] = 0.115f * w;
+            baseR[DPAD_E] = 0.09f * w;
+            fx = 0.77f * w; fy = 0.837f * h; d = 0.095f * w;
+            key(0, nintendo ? B : A, nintendo ? "B" : "A", fx, fy + d, baseR[0]);
+            key(1, nintendo ? A : B, nintendo ? "A" : "B", fx + d, fy, baseR[1]);
+            key(2, nintendo ? Y : X, nintendo ? "Y" : "X", fx - d, fy, baseR[2]);
+            key(3, nintendo ? X : Y, nintendo ? "X" : "Y", fx, fy - d, baseR[3]);
+            key(4, L1, nintendo ? "L" : "LB", 0.103f * w, 0.663f * h, baseR[4]);
+            key(5, L2, nintendo ? "ZL" : "LT", 0.103f * w, 0.619f * h, baseR[5]);
+            key(6, R1, nintendo ? "R" : "RB", 0.89f * w, 0.663f * h, baseR[6]);
+            key(7, R2, nintendo ? "ZR" : "RT", 0.89f * w, 0.619f * h, baseR[7]);
+            key(8, SELECT, "−", 0.448f * w, 0.952f * h, baseR[8]);
+            key(9, START, "+", 0.552f * w, 0.952f * h, baseR[9]);
+            key(10, MENU, "≡", 0.513f * w, 0.619f * h, baseR[10]);
+            sx = 0.186f * w; sy = 0.837f * h; dx = 0.22f * w; dy = 0.725f * h;
+        } else {
+            fx = w - 21 * u; fy = h - 24 * u; d = 11.5f * u;
+            for (int i = 0; i < 4; i++) baseR[i] = 7 * u;
+            for (int i = 4; i < 8; i++) baseR[i] = 6 * u;
+            for (int i = 8; i < 11; i++) baseR[i] = 4.5f * u;
+            baseR[STICK_E] = 14 * u;
+            baseR[DPAD_E] = 11 * u;
+            key(0, nintendo ? B : A, nintendo ? "B" : "A", fx, fy + d, baseR[0]);
+            key(1, nintendo ? A : B, nintendo ? "A" : "B", fx + d, fy, baseR[1]);
+            key(2, nintendo ? Y : X, nintendo ? "Y" : "X", fx - d, fy, baseR[2]);
+            key(3, nintendo ? X : Y, nintendo ? "X" : "Y", fx, fy - d, baseR[3]);
+            key(4, L1, nintendo ? "L" : "LB", 13 * u, 25 * u, baseR[4]);
+            key(5, L2, nintendo ? "ZL" : "LT", 13 * u, 10 * u, baseR[5]);
+            key(6, R1, nintendo ? "R" : "RB", w - 13 * u, 25 * u, baseR[6]);
+            key(7, R2, nintendo ? "ZR" : "RT", w - 13 * u, 10 * u, baseR[7]);
+            key(8, SELECT, "−", w / 2f - 12 * u, h - 7 * u, baseR[8]);
+            key(9, START, "+", w / 2f + 12 * u, h - 7 * u, baseR[9]);
+            key(10, MENU, "≡", w / 2f, 6 * u, baseR[10]);
+            sx = 22 * u; sy = h - 24 * u; dx = 50 * u; dy = h - 15 * u;
+        }
         for (int i = 0; i < ELEMENTS; i++) {  // the player's own places win over the usual ones
             float[] p = set.controlPos(o, NAMES[i]);
             if (p == null) continue;
@@ -248,12 +273,15 @@ final class TouchPad extends View {
         fill.setColor(0x30000000);
         c.drawCircle(stickX, stickY, stickR, fill); c.drawCircle(stickX, stickY, stickR, line);
         if (nintendo) crossDraw(c); else { c.drawCircle(padX, padY, padR, fill); c.drawCircle(padX, padY, padR, line); }
-        fill.setColor(0x90ffffff); c.drawCircle(knobX, knobY, 5.5f * u * scale[STICK_E], fill);
+        fill.setColor(0x90ffffff);
+        c.drawCircle(knobX, knobY, Math.max(5.5f * u, baseR[STICK_E] * 0.30f) * scale[STICK_E], fill);
         float ds = scale[DPAD_E];
-        text.setTextSize(6 * u * ds);
+        float ar = Math.max(6.5f * u, baseR[DPAD_E] * 0.42f) * ds;
+        float ts = Math.max(6f * u, baseR[DPAD_E] * 0.34f) * ds;
+        text.setTextSize(ts);
         for (int i = 0; i < 4; i++) {
             text.setColor(((dpad >> (UP + i)) & 1) != 0 ? 0xffffffff : 0x90ffffff);
-            c.drawText(ARROWS[i], padX + ARROW_POS[i][0] * 6.5f * u * ds, padY + ARROW_POS[i][1] * 6.5f * u * ds + 2.2f * u * ds, text);
+            c.drawText(ARROWS[i], padX + ARROW_POS[i][0] * ar, padY + ARROW_POS[i][1] * ar + ts * 0.36f, text);
         }
         for (int i = 0; i < keys.length; i++) {
             Key k = keys[i];

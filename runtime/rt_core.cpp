@@ -203,6 +203,12 @@ bool rt_start(Recomp& r, std::string& err) {
   u8* img = (u8*)host_reserve(Recomp::BASE, Recomp::SPAN);
   if ((u64)img != Recomp::BASE) { err = "cannot place the game image"; return false; }
   memcpy(img, r.image.data(), r.image.size());
+  // the game shows a big "Connected: ..." / "Disconnected: ..." banner for controllers; the app shows its own small one
+  for (const char* gs : {"Connected: %s", "Disconnected: %s", "Connected controller %s", "Disconnected controller %s"}) {
+    size_t gl = strlen(gs);
+    for (size_t i = 0; i + gl < r.image.size(); i++)
+      if (!memcmp(img + i, gs, gl) && img[i + gl] == 0) { img[i] = 0; rlog("muted game text: %s", gs); }
+  }
   g_table = (u32*)galloc((size_t)Recomp::SPAN * 4, 4096);
   for (auto& m : r.map) g_table[m.first] = m.second;
   size_t codeLen = (r.code.size() * 4 + 65535) & ~size_t(65535);  // whole pages: the Android host makes them read and execute only

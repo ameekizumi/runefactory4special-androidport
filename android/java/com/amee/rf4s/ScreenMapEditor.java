@@ -3,12 +3,14 @@ package com.amee.rf4s;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * The game screen mapping editor: a box around the game picture that can be dragged around and resized from its
- * corner. The game picture keeps its 16:9 shape, which is what keeps the game and the opening video from stretching.
+ * The screen mapping editor: the game picture (16:9, kept so nothing stretches) and, in portrait mode, the second
+ * screen under it. Both can be dragged around; the game from its corner, the second screen from its corner and from the
+ * bottom bar (height).
  */
 final class ScreenMapEditor extends View {
     /** the game's own screen shape (SDL window 1280x720) */
@@ -18,28 +20,38 @@ final class ScreenMapEditor extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float rx, ry, rw;  // normalized x, y and width; height follows from 16:9
-    private int drag;  // 0 none, 1 move, 2 resize
-    private float downX, downY, startX, startY, startW;
+    private float gx, gy, gw;          // game box: x, y, width; height follows from 16:9
+    private float dx, dy, dw, dh;      // second screen box: x, y, width, height
+    private int target;                // 0 none, 1 game, 2 second screen
+    private int mode;                  // 1 move, 2 corner resize, 3 height resize (second screen bottom bar)
+    private float downX, downY;
+    private float startA, startB, startC, startD;  // normalized start of the dragged box
+    private float startPx, startPy, startPw, startPh;
 
-    ScreenMapEditor(Context c, boolean portrait, float x, float y, float w) {
+    ScreenMapEditor(Context c, boolean portrait, float gx, float gy, float gw, float dx, float dy, float dw, float dh) {
         super(c);
         this.portrait = portrait;
-        rx = x; ry = y; rw = w;
+        this.gx = gx; this.gy = gy; this.gw = gw;
+        this.dx = dx; this.dy = dy; this.dw = dw; this.dh = dh;
         line.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         setFocusable(true);
     }
-    void reset(float x, float y, float w) { rx = x; ry = y; rw = w; invalidate(); }
-    float rx() { return rx; }
-    float ry() { return ry; }
-    float rw() { return rw; }
+    void resetGame(float x, float y, float w) { gx = x; gy = y; gw = w; invalidate(); }
+    void resetDeck(float x, float y, float w, float h) { dx = x; dy = y; dw = w; dh = h; invalidate(); }
+    float gameX() { return gx; }
+    float gameY() { return gy; }
+    float gameW() { return gw; }
+    float deckX() { return dx; }
+    float deckY() { return dy; }
+    float deckW() { return dw; }
+    float deckH() { return dh; }
 
     static float clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 
-    /** Default box: the whole 16:9 picture fitted in the screen, centred in landscape and at the top in portrait. */
-    static float[] defaultRect(boolean portrait, int W, int H) {
+    /** Default game box: the whole 16:9 picture fitted in the screen, centred in landscape and at the top in portrait. */
+    static float[] defaultGameRect(boolean portrait, int W, int H) {
         float a = ASPECT;
         if (portrait) {
             float pw = W, ph = pw / a;
@@ -51,44 +63,87 @@ final class ScreenMapEditor extends View {
         if (pw > W) { pw = W; ph = W / a; }
         return new float[]{(W - pw) / 2f / W, (H - ph) / 2f / H, pw / W};
     }
-    /** The pixel rectangle of a normalized box; in portrait the second screen keeps the bottom 20% at least. */
-    static float[] toPixels(float rx, float ry, float rw, int W, int H, boolean portrait) {
-        float a = ASPECT;
-        float maxH = portrait ? H * 0.8f : H;
-        float pw = Math.max(80f, rw * W), ph = pw / a;
-        float maxPw = Math.min(W, maxH * a);
-        if (pw > maxPw) { pw = maxPw; ph = pw / a; }
+    /** Default second screen box in portrait mode: the middle band between the game and the button area. */
+    static float[] defaultDeckRect(int W, int H) {
+        float gameH = (W / ASPECT) / Math.max(1, H);
+        float top = Math.min(0.5f, Math.max(0.05f, gameH + 0.012f));
+        float bottom = 0.572f;
+        float h = clamp(bottom - top, 0.10f, 0.55f);
+        if (top + h > 0.95f) h = 0.95f - top;
+        return new float[]{0f, top, 1f, h};
+    }
+    /** Pixel rectangle of the game box. */
+    static float[] gamePixels(float rx, float ry, float rw, int W, int H) {
+        float pw = Math.max(80f, rw * W), ph = pw / ASPECT;
+        if (ph > H) { ph = H; pw = ph * ASPECT; }
+        pw = Math.min(pw, W);
         float px = clamp(rx * W, 0, Math.max(0, W - pw));
-        float py = clamp(ry * H, 0, Math.max(0, maxH - ph));
+        float py = clamp(ry * H, 0, Math.max(0, H - ph));
+        return new float[]{px, py, pw, ph};
+    }
+    /** Pixel rectangle of the second screen box (height is independent, it can be stretched). */
+    static float[] deckPixels(float rx, float ry, float rw, float rh, int W, int H) {
+        float pw = Math.min(W, Math.max(60f, rw * W)), ph = Math.min(H, Math.max(48f, rh * H));
+        float px = clamp(rx * W, 0, Math.max(0, W - pw));
+        float py = clamp(ry * H, 0, Math.max(0, H - ph));
         return new float[]{px, py, pw, ph};
     }
 
-    private float[] rect() { return toPixels(rx, ry, rw, Math.max(1, getWidth()), Math.max(1, getHeight()), portrait); }
+    private float[] gpx() { return gamePixels(gx, gy, gw, Math.max(1, getWidth()), Math.max(1, getHeight())); }
+    private float[] dpx() { return deckPixels(dx, dy, dw, dh, Math.max(1, getWidth()), Math.max(1, getHeight())); }
 
     @Override protected void onDraw(Canvas c) {
-        int W = getWidth(), H = getHeight();
-        int dp = Ui.dp(getContext(), 1);
+        int W = Math.max(1, getWidth()), H = Math.max(1, getHeight());
+        float density = getContext().getResources().getDisplayMetrics().density;
+        float px = density;
         c.drawColor(0x66000000);
-        float[] p = rect();
+        // game box
+        float[] p = gpx();
         fill.setColor((Ui.GREEN & 0x00ffffff) | 0x33000000);
         c.drawRect(p[0], p[1], p[0] + p[2], p[1] + p[3], fill);
-        line.setStrokeWidth(3 * dp);
+        line.setStrokeWidth(3 * px);
         line.setColor(Ui.GREEN);
         c.drawRect(p[0], p[1], p[0] + p[2], p[1] + p[3], line);
-        // drag handle at the lower right corner
         fill.setColor(Ui.GREEN);
-        c.drawCircle(p[0] + p[2], p[1] + p[3], 15 * dp, fill);
-        line.setStrokeWidth(2 * dp);
+        c.drawCircle(p[0] + p[2], p[1] + p[3], 15 * px, fill);
+        line.setStrokeWidth(2 * px);
         line.setColor(0xccffffff);
-        c.drawCircle(p[0] + p[2], p[1] + p[3], 15 * dp, line);
-        // size and hint
-        text.setTextSize(13 * dp);
+        c.drawCircle(p[0] + p[2], p[1] + p[3], 15 * px, line);
+        text.setTextSize(12 * px);
         text.setColor(Ui.TEXT);
-        c.drawText((int) p[2] + " × " + (int) p[3], p[0] + p[2] / 2, p[1] + p[3] / 2 + 5 * dp, text);
-        text.setTextSize(13 * dp);
-        text.setColor(Ui.DIM);
-        c.drawText(L.t("Drag the box to move the game, drag its corner to resize (16:9 kept)",
-            "Geser kotak untuk memindahkan game, tarik sudutnya untuk mengubah ukuran (16:9 dipertahankan)"), W / 2f, H - 18 * dp, text);
+        c.drawText(L.t("Game 16:9", "Game 16:9"), p[0] + p[2] / 2, p[1] + 22 * px, text);
+        // second screen box (portrait only)
+        if (portrait) {
+            float[] d = dpx();
+            int blue = 0xff60a5fa;
+            fill.setColor(0x332f6ac7);
+            c.drawRect(d[0], d[1], d[0] + d[2], d[1] + d[3], fill);
+            line.setStrokeWidth(3 * px);
+            line.setColor(blue);
+            c.drawRect(d[0], d[1], d[0] + d[2], d[1] + d[3], line);
+            // corner handle
+            fill.setColor(blue);
+            c.drawCircle(d[0] + d[2], d[1] + d[3], 15 * px, fill);
+            line.setStrokeWidth(2 * px);
+            line.setColor(0xccffffff);
+            c.drawCircle(d[0] + d[2], d[1] + d[3], 15 * px, line);
+            // bottom bar handle for stretching the height
+            float bw = 56 * px, bh = 14 * px, cx = d[0] + d[2] / 2, by = d[1] + d[3];
+            fill.setColor(0xff0b1220);
+            c.drawRoundRect(cx - bw / 2, by - bh / 2, cx + bw / 2, by + bh / 2, bh / 2, bh / 2, fill);
+            fill.setColor(blue);
+            c.drawRoundRect(cx - bw / 2 + 2 * px, by - bh / 2 + 2 * px, cx + bw / 2 - 2 * px, by + bh / 2 - 2 * px, bh / 2, bh / 2, fill);
+            text.setColor(Ui.TEXT);
+            c.drawText(L.t("Second screen — drag the bottom bar to stretch its height", "Layar kedua — tarik bar bawah untuk mengatur tingginya"),
+                d[0] + d[2] / 2, d[1] + 22 * px, text);
+        }
+        text.setColor(Ui.TEXT);
+        c.drawText(portrait
+                ? L.t("Drag a box to move it, corner to resize; the second screen bar changes its height",
+                     "Geser kotak untuk memindahkan, sudut untuk ukuran; bar layar kedua untuk tingginya")
+                : L.t("Drag the box to move the game, drag its corner to resize (16:9 kept)",
+                     "Geser kotak untuk memindahkan game, tarik sudutnya untuk mengubah ukuran (16:9 dipertahankan)"),
+            W / 2f, H - 18 * px, text);
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -97,37 +152,53 @@ final class ScreenMapEditor extends View {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                float[] p = rect();
-                float hx = p[0] + p[2], hy = p[1] + p[3];
-                if (Math.hypot(x - hx, y - hy) < 30 * dp) drag = 2;
-                else if (x >= p[0] && x <= hx && y >= p[1] && y <= hy) drag = 1;
-                else drag = 0;
-                downX = x; downY = y; startX = rx; startY = ry; startW = rw;
-                return drag != 0;
+                float[] gp = gpx(), d = dpx();
+                target = 0; mode = 0;
+                if (portrait) {
+                    float cx = d[0] + d[2] / 2, by = d[1] + d[3];
+                    if (Math.abs(x - cx) < 42 * dp && Math.abs(y - by) < 26 * dp) { target = 2; mode = 3; }
+                    else if (Math.hypot(x - (d[0] + d[2]), y - (d[1] + d[3])) < 30 * dp) { target = 2; mode = 2; }
+                }
+                if (target == 0 && Math.hypot(x - (gp[0] + gp[2]), y - (gp[1] + gp[3])) < 30 * dp) { target = 1; mode = 2; }
+                if (target == 0 && x >= gp[0] && x <= gp[0] + gp[2] && y >= gp[1] && y <= gp[1] + gp[3]) { target = 1; mode = 1; }
+                if (target == 0 && portrait && x >= d[0] && x <= d[0] + d[2] && y >= d[1] && y <= d[1] + d[3]) { target = 2; mode = 1; }
+                downX = x; downY = y;
+                if (target == 1) { startA = gx; startB = gy; startC = gw; startPx = gp[0]; startPy = gp[1]; startPw = gp[2]; startPh = gp[3]; }
+                else if (target == 2) { startA = dx; startB = dy; startC = dw; startD = dh; startPx = d[0]; startPy = d[1]; startPw = d[2]; startPh = d[3]; }
+                return target != 0;
             }
             case MotionEvent.ACTION_MOVE: {
-                if (drag == 0) return false;
-                float[] p0 = toPixels(startX, startY, startW, W, H, portrait);
-                if (drag == 1) {
-                    float nx = clamp(startX + (x - downX) / W, 0, Math.max(0, 1 - p0[2] / W));
-                    float maxY = portrait ? H * 0.8f : H;
-                    float ny = clamp(startY + (y - downY) / H, 0, Math.max(0, (maxY - p0[3]) / H));
-                    rx = nx; ry = ny;
+                if (target == 0) return false;
+                float mdx = x - downX, mdy = y - downY;
+                if (target == 1) {
+                    if (mode == 1) {
+                        gx = clamp(startA + mdx / W, 0, Math.max(0, 1 - startPw / W));
+                        gy = clamp(startB + mdy / H, 0, Math.max(0, 1 - startPh / H));
+                    } else {
+                        float newPxW = startPw + (mdx + mdy * ASPECT) / 2f;
+                        float maxPxW = Math.min(W - startPx, (H - startPy) * ASPECT);
+                        newPxW = clamp(newPxW, 120 * dp, Math.max(120 * dp, maxPxW));
+                        gw = newPxW / W;
+                    }
                 } else {
-                    float maxBottom = portrait ? H * 0.8f : H;
-                    float startPxW = p0[2];
-                    float dx = x - downX, dy = y - downY;
-                    float newPxW = startPxW + (dx + dy * ASPECT) / 2f;
-                    float maxPxW = Math.min(W - p0[0], (maxBottom - p0[1]) * ASPECT);
-                    newPxW = clamp(newPxW, 120 * dp, Math.max(120 * dp, maxPxW));
-                    rw = newPxW / W;
+                    if (mode == 1) {
+                        dx = clamp(startA + mdx / W, 0, Math.max(0, 1 - startPw / W));
+                        dy = clamp(startB + mdy / H, 0, Math.max(0, 1 - startPh / H));
+                    } else if (mode == 2) {
+                        float newPxW = clamp(startPw + mdx, 80 * dp, Math.max(80 * dp, W - startPx));
+                        float newPxH = clamp(startPh + mdy, 60 * dp, Math.max(60 * dp, H - startPy));
+                        dw = newPxW / W; dh = newPxH / H;
+                    } else {
+                        float newPxH = clamp(startPh + mdy, 60 * dp, Math.max(60 * dp, H - startPy));
+                        dh = newPxH / H;
+                    }
                 }
                 invalidate();
                 return true;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                drag = 0;
+                target = 0; mode = 0;
                 return true;
             default:
                 return false;

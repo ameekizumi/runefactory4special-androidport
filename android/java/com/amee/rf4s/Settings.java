@@ -52,6 +52,7 @@ final class Settings {
     String orient() { return get("orient", "landscape").equals("portrait") ? "portrait" : "landscape"; }
     boolean portrait() { return orient().equals("portrait"); }
     private static String orientKey(String orient) { return "portrait".equals(orient) ? "portrait" : "landscape"; }
+    private static String screenKey(String orient) { return "portrait".equals(orient) ? "portrait2" : "landscape"; }
 
     /** Theme accent color as "rrggbb". */
     String theme() {
@@ -70,7 +71,7 @@ final class Settings {
         }
         save();
     }
-    private static String ctlPrefix(String orient) { return "portrait".equals(orient) ? "ctl.p." : "ctl."; }
+    private static String ctlPrefix(String orient) { return "portrait".equals(orient) ? "ctl.p2." : "ctl."; }
     /** Size of one on-screen control in percent of its usual size, 40 to 160 (separate per screen orientation). */
     int controlSize(String orient, String name) {
         try { return Math.max(40, Math.min(160, Integer.parseInt(get(ctlPrefix(orient) + "size." + name, "100")))); } catch (NumberFormatException e) { return 100; }
@@ -110,7 +111,7 @@ final class Settings {
 
     /** Game screen box for one screen orientation: x, y and width as fractions of the screen, or null for the default. The height follows from the 16:9 game shape. */
     float[] screenRect(String orient) {
-        String v = get("screen.rect." + orientKey(orient), "");
+        String v = get("screen.rect." + screenKey(orient), "");
         String[] a = v.split(",");
         if (a.length < 3) return null;
         try {
@@ -120,11 +121,30 @@ final class Settings {
         return null;
     }
     void setScreenRect(String orient, float x, float y, float w) {
-        set("screen.rect." + orientKey(orient), String.format(Locale.ROOT, "%.4f,%.4f,%.4f", x, y, w));
+        set("screen.rect." + screenKey(orient), String.format(Locale.ROOT, "%.4f,%.4f,%.4f", x, y, w));
     }
     void resetScreenRect(String orient) {
         load();
-        p.remove("screen.rect." + orientKey(orient));
+        p.remove("screen.rect." + screenKey(orient));
+        save();
+    }
+    /** Second screen box in portrait mode: x, y, width and height as fractions of the screen, or null for the default. */
+    float[] deckRect(String orient) {
+        String v = get("deck.rect." + orientKey(orient), "");
+        String[] a = v.split(",");
+        if (a.length != 4) return null;
+        try {
+            float x = Float.parseFloat(a[0]), y = Float.parseFloat(a[1]), w = Float.parseFloat(a[2]), h = Float.parseFloat(a[3]);
+            if (x >= 0 && y >= 0 && w >= 0.1f && h >= 0.06f && x + w <= 1.0001f && y + h <= 1.0001f) return new float[]{x, y, w, h};
+        } catch (NumberFormatException ignored) { }
+        return null;
+    }
+    void setDeckRect(String orient, float x, float y, float w, float h) {
+        set("deck.rect." + orientKey(orient), String.format(Locale.ROOT, "%.4f,%.4f,%.4f,%.4f", x, y, w, h));
+    }
+    void resetDeckRect(String orient) {
+        load();
+        p.remove("deck.rect." + orientKey(orient));
         save();
     }
 

@@ -150,8 +150,9 @@ final class SettingsUi {
             (b, checked) -> { set.set("fps", checked ? "on" : "off"); host.onSetting("fps"); });
         col.addView(fps.view);
         if (host.inGame()) {
-            col.addView(Ui.actionRow(a, L.t("Game screen layout", "Pemetaan layar game"),
-                L.t("Move and resize the game picture (16:9, saved per orientation)", "Geser dan ubah ukuran gambar game (16:9, tersimpan per orientasi)"),
+            col.addView(Ui.actionRow(a, L.t("Game & second screen layout", "Pemetaan layar game & layar kedua"),
+                L.t("Move and resize the game picture and the second screen (16:9 game, saved per orientation)",
+                    "Geser dan ubah ukuran gambar game dan layar kedua (game 16:9, tersimpan per orientasi)"),
                 v -> host.onScreenMapEdit()));
         }
         col.addView(Ui.note(a, L.t("Move buttons, change the size of each one and reset the layout from the in-game pause menu: Controller layout.",
@@ -200,7 +201,7 @@ final class SettingsUi {
             L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
             v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
-        col.addView(Ui.note(a, L.t("Game version 0.9 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.1 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.1 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
