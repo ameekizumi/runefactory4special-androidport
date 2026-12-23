@@ -104,4 +104,5 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onImportSaves() { Saves.pickImport(this); }
     @Override public void onExportSaves() { Saves.pickExport(this); }
     @Override public void onMessage(String s) { GameFiles.say(this, s); }
+    @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
 }

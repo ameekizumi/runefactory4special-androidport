@@ -229,6 +229,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onImportSaves() { }
     @Override public void onExportSaves() { }
     @Override public void onMessage(String s) { }
+    @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;
