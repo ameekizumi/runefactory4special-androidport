@@ -30,6 +30,7 @@ final class SettingsUi {
         void onExportSaves();
         void onMessage(String s);
         void onExportGameTexts();
+        void onScreenMapEdit();
     }
 
     private static final int PAGE_MAIN = 0, PAGE_CHEATS = 1;
@@ -134,20 +135,33 @@ final class SettingsUi {
             "touch", new String[]{"auto", "on", "off"},
             new String[]{L.t("Only without a gamepad", "Hanya tanpa gamepad"), L.t("Always", "Selalu"), L.t("Never", "Tidak pernah")});
         boolean hasSecond = SecondScreen.find(a, a.getWindowManager().getDefaultDisplay()) != null;
-        Ui.ToggleRow second = Ui.toggleRow(a, L.t("Second screen", "Layar kedua"),
-            hasSecond ? L.t("Map, clock, money and bag on the second display", "Peta, jam, uang, dan tas di layar kedua")
-                : L.t("No second display found", "Layar kedua tidak ditemukan"),
-            set.second(), (b, checked) -> { set.set("second", checked ? "on" : "off"); host.onSetting("second"); });
-        second.toggle.setEnabled(hasSecond || set.second());
-        col.addView(second.view);
+        if (!set.portrait()) {
+            Ui.ToggleRow second = Ui.toggleRow(a, L.t("Second screen", "Layar kedua"),
+                hasSecond ? L.t("Map, clock, money and bag on the second display", "Peta, jam, uang, dan tas di layar kedua")
+                    : L.t("No second display found", "Layar kedua tidak ditemukan"),
+                set.second(), (b, checked) -> { set.set("second", checked ? "on" : "off"); host.onSetting("second"); });
+            second.toggle.setEnabled(hasSecond || set.second());
+            col.addView(second.view);
+        } else {
+            col.addView(Ui.note(a, L.t("Portrait mode shows the second screen under the game at all times.",
+                "Mode potret selalu menampilkan layar kedua di bawah game.")));
+        }
         Ui.ToggleRow fps = Ui.toggleRow(a, L.t("Show frame rate", "Tampilkan FPS"), null, set.get("fps", "off").equals("on"),
             (b, checked) -> { set.set("fps", checked ? "on" : "off"); host.onSetting("fps"); });
         col.addView(fps.view);
+        if (host.inGame()) {
+            col.addView(Ui.actionRow(a, L.t("Game screen layout", "Pemetaan layar game"),
+                L.t("Move and resize the game picture (16:9, saved per orientation)", "Geser dan ubah ukuran gambar game (16:9, tersimpan per orientasi)"),
+                v -> host.onScreenMapEdit()));
+        }
         col.addView(Ui.note(a, L.t("Move buttons, change the size of each one and reset the layout from the in-game pause menu: Controller layout.",
             "Geser tombol, ubah ukuran masing-masing, dan reset layout dari menu jeda dalam game: Controller layout.")));
 
         // look
         col.addView(Ui.sectionLabel(a, L.t("Appearance", "Tampilan")));
+        choiceControl(col, L.t("Screen orientation", "Orientasi layar"),
+            L.t("Portrait puts the second screen under the game", "Mode potret menaruh layar kedua di bawah game"),
+            "orient", new String[]{"landscape", "portrait"}, new String[]{L.t("Landscape", "Lanskap"), L.t("Portrait", "Potret")});
         col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
             Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
         col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
@@ -186,7 +200,7 @@ final class SettingsUi {
             L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
             v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
-        col.addView(Ui.note(a, L.t("Game version 0.8 · Rune Factory 4 Special Android port", "Versi aplikasi 0.8 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

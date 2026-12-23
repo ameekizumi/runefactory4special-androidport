@@ -48,6 +48,11 @@ final class Settings {
     /** The Indonesian game translation mod: on or off. */
     boolean modId() { return get("mod_id", "off").equals("on"); }
 
+    /** Screen mode: "landscape" (the usual one, second screen on a second display) or "portrait" (game on top, second screen below) */
+    String orient() { return get("orient", "landscape").equals("portrait") ? "portrait" : "landscape"; }
+    boolean portrait() { return orient().equals("portrait"); }
+    private static String orientKey(String orient) { return "portrait".equals(orient) ? "portrait" : "landscape"; }
+
     /** Theme accent color as "rrggbb". */
     String theme() {
         String v = get("theme", DEFAULT_THEME).trim().toLowerCase(Locale.ROOT);
@@ -65,22 +70,26 @@ final class Settings {
         }
         save();
     }
-    /** Size of one on-screen control in percent of its usual size, 40 to 160. */
-    int controlSize(String name) {
-        try { return Math.max(40, Math.min(160, Integer.parseInt(get("ctl.size." + name, "100")))); } catch (NumberFormatException e) { return 100; }
+    private static String ctlPrefix(String orient) { return "portrait".equals(orient) ? "ctl.p." : "ctl."; }
+    /** Size of one on-screen control in percent of its usual size, 40 to 160 (separate per screen orientation). */
+    int controlSize(String orient, String name) {
+        try { return Math.max(40, Math.min(160, Integer.parseInt(get(ctlPrefix(orient) + "size." + name, "100")))); } catch (NumberFormatException e) { return 100; }
     }
+    int controlSize(String name) { return controlSize("landscape", name); }
     /** Saves the places and sizes of every on-screen control in one go. */
-    void saveControls(String[] names, float[] fx, float[] fy, int[] pct) {
+    void saveControls(String orient, String[] names, float[] fx, float[] fy, int[] pct) {
         load();
+        String pre = ctlPrefix(orient);
         for (int i = 0; i < names.length; i++) {
-            p.setProperty("ctl.pos." + names[i], String.format(Locale.ROOT, "%.4f,%.4f", fx[i], fy[i]));
-            p.setProperty("ctl.size." + names[i], "" + pct[i]);
+            p.setProperty(pre + "pos." + names[i], String.format(Locale.ROOT, "%.4f,%.4f", fx[i], fy[i]));
+            p.setProperty(pre + "size." + names[i], "" + pct[i]);
         }
         save();
     }
+    void saveControls(String[] names, float[] fx, float[] fy, int[] pct) { saveControls("landscape", names, fx, fy, pct); }
     /** Saved place of one on-screen control as fractions of the screen width and height, or null for its usual place. */
-    float[] controlPos(String name) {
-        String v = get("ctl.pos." + name, "");
+    float[] controlPos(String orient, String name) {
+        String v = get(ctlPrefix(orient) + "pos." + name, "");
         int c = v.indexOf(',');
         if (c <= 0) return null;
         try {
@@ -89,10 +98,33 @@ final class Settings {
             return new float[]{x, y};
         } catch (NumberFormatException e) { return null; }
     }
-    /** Puts the on-screen controls back in their usual places and at their usual size. */
-    void resetControls() {
+    float[] controlPos(String name) { return controlPos("landscape", name); }
+    /** Puts the on-screen controls of one screen orientation back in their usual places and at their usual size. */
+    void resetControls(String orient) {
         load();
-        p.keySet().removeIf(k -> k.toString().startsWith("ctl."));
+        String pre = ctlPrefix(orient);
+        p.keySet().removeIf(k -> { String s = k.toString(); return s.startsWith(pre + "pos.") || s.startsWith(pre + "size.") || ("landscape".equals(orient) && s.equals("ctl.size")); });
+        save();
+    }
+    void resetControls() { resetControls("landscape"); }
+
+    /** Game screen box for one screen orientation as fractions of the screen width/height, or null for the default. */
+    float[] screenRect(String orient) {
+        String v = get("screen.rect." + orientKey(orient), "");
+        String[] a = v.split(",");
+        if (a.length != 4) return null;
+        try {
+            float x = Float.parseFloat(a[0]), y = Float.parseFloat(a[1]), w = Float.parseFloat(a[2]), h = Float.parseFloat(a[3]);
+            if (x >= 0 && y >= 0 && w >= 0.15f && h >= 0.12f && x + w <= 1.0001f && y + h <= 1.0001f) return new float[]{x, y, w, h};
+        } catch (NumberFormatException ignored) { }
+        return null;
+    }
+    void setScreenRect(String orient, float x, float y, float w, float h) {
+        set("screen.rect." + orientKey(orient), String.format(Locale.ROOT, "%.4f,%.4f,%.4f,%.4f", x, y, w, h));
+    }
+    void resetScreenRect(String orient) {
+        load();
+        p.remove("screen.rect." + orientKey(orient));
         save();
     }
 

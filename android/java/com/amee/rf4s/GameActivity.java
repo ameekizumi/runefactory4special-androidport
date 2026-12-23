@@ -3,6 +3,7 @@ package com.amee.rf4s;
 import android.app.ActivityOptions;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
@@ -22,6 +23,7 @@ import android.widget.Button;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -57,18 +59,37 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private final int[] touch = new int[7];  // what the on-screen buttons hold down
     private int tabs;  // what the second screen holds down
     private final Handler ui = new Handler(Looper.getMainLooper());
+    // ---- portrait mode and the mapped game picture
+    private SecondScreen.Panel deckPanel;  // the second screen shown under the game in portrait mode
+    private boolean deckRunning;
+    private int gamePx, gamePy, gamePw, gamePh;  // game picture rectangle on the screen, in pixels
+    private int deckPx, deckPy, deckPw, deckPh;
+    private String lastLayoutLog = "";
+    private boolean editingScreen;  // the game screen mapping editor is open
+    private ScreenMapEditor screenEditor;
+    private View screenEditorUi;
+    private View screenEditorReturn;
 
-    @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }    @Override protected String[] getArguments() {
+    @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
+    @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
         // with the Indonesian mod on, the game reads a folder of links that adds the mod files under Bundle/00_mods
+        long t0 = System.currentTimeMillis();
         String gameDir = IdMod.gameDir(this, set.game(), set.modId());
+        long modMs = System.currentTimeMillis() - t0;
+        if (modMs > 30) Perf.log(this, "perf: mod folder " + gameDir + " in " + modMs + " ms");
+        Perf.log(this, "perf: start orient=" + set.orient() + " mod=" + set.modId() + " device=" + android.os.Build.MODEL);
         List<String> a = new ArrayList<>(Arrays.asList("game=" + gameDir, "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }
 
-    /** SDL picks an orientation from the window size, which can turn out to be portrait; this game is always landscape. */
-    @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); }
+    /** SDL picks an orientation from the window size; here the chosen screen mode decides it. */
+    @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) { applyOrientation(); }
+    private void applyOrientation() {
+        if (set == null) return;
+        setRequestedOrientation(set.portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
 
     @Override protected void onCreate(Bundle b) {
         set = new Settings(this);
@@ -77,6 +98,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         super.onCreate(b);
         if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
         current = this;
+        applyOrientation();
         pad = new TouchPad(this, this, set);
         pad.setNintendo(set.layout().equals("nintendo"));
         pad.setAlpha(set.opacity() / 100f);
@@ -87,9 +109,76 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         addContentView(fps, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         ((InputManager) getSystemService(INPUT_SERVICE)).registerInputDeviceListener(this, ui);
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displays, ui);
+        mLayout.addOnLayoutChangeListener((v, l, t, r, bm, ol, ot, o2, ob) -> {
+            if ((r - l) != (o2 - ol) || (bm - t) != (ob - ot)) ui.post(this::applyLayout);
+        });
         showPad();
+        ui.post(this::applyLayout);
         ui.postDelayed(tick, 1000);
         ui.postDelayed(keyboard, 1000);
+    }
+    @Override public void onConfigurationChanged(Configuration cfg) {
+        super.onConfigurationChanged(cfg);
+        ui.post(this::applyLayout);
+    }
+
+    // ---- screen layout: 16:9 game picture (letterboxed in landscape, on top with the second screen under it in portrait)
+    /** Places the game surface and, in portrait mode, the second screen under it; touches follow the boxes. */
+    private void applyLayout() {
+        if (mLayout == null || pad == null || isFinishing() || isDestroyed()) return;
+        int W = mLayout.getWidth(), H = mLayout.getHeight();
+        if (W == 0 || H == 0) { ui.postDelayed(this::applyLayout, 50); return; }
+        boolean portrait = set.portrait();
+        float[] def = ScreenMapEditor.defaultRect(portrait, W, H);
+        float[] r = set.screenRect(set.orient());
+        float rx = r != null ? r[0] : def[0], ry = r != null ? r[1] : def[1], rw = r != null ? r[2] : def[2];
+        float[] px = ScreenMapEditor.toPixels(rx, ry, rw, W, H, portrait);
+        gamePx = Math.round(px[0]); gamePy = Math.round(px[1]); gamePw = Math.max(1, Math.round(px[2])); gamePh = Math.max(1, Math.round(px[3]));
+        if (mSurface != null) {
+            ViewGroup.LayoutParams l = mSurface.getLayoutParams();
+            if (l instanceof RelativeLayout.LayoutParams) {
+                RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) l;
+                lp.width = gamePw; lp.height = gamePh; lp.leftMargin = gamePx; lp.topMargin = gamePy;
+                mSurface.setLayoutParams(lp);
+            }
+        }
+        pad.setPortrait(portrait);
+        pad.setGameRect(gamePx, gamePy, gamePw, gamePh);
+        int dx = 0, dy = 0, dw = 0, dh = 0;
+        if (portrait) {
+            dy = Math.min(H - 1, gamePy + gamePh);
+            dw = W; dh = Math.max(1, H - dy);
+        }
+        deckPx = dx; deckPy = dy; deckPw = dw; deckPh = dh;
+        pad.setDeckRect(dx, dy, dw, dh);
+        ensureDeckPanel();
+        if (deckPanel != null) {
+            ViewGroup.LayoutParams dl = deckPanel.getLayoutParams();
+            if (dl instanceof RelativeLayout.LayoutParams) {
+                RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) dl;
+                lp.width = Math.max(1, dw); lp.height = Math.max(1, dh); lp.leftMargin = dx; lp.topMargin = dy;
+                deckPanel.setLayoutParams(lp);
+            }
+        }
+        updateDeckView();
+        String sig = "layout orient=" + set.orient() + " screen=" + W + "x" + H + " game=" + gamePx + "," + gamePy + "," + gamePw + "," + gamePh + " deck=" + dw + "x" + dh;
+        if (!sig.equals(lastLayoutLog)) { lastLayoutLog = sig; Perf.log(this, "perf: " + sig); }
+    }
+    private void ensureDeckPanel() {
+        if (deckPanel != null || !(mLayout instanceof RelativeLayout)) return;
+        deckPanel = new SecondScreen.Panel(this);
+        deckPanel.setVisibility(View.GONE);
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(1, 1);
+        ((RelativeLayout) mLayout).addView(deckPanel, lp);
+        Perf.log(this, "perf: portrait second screen view ready");
+    }
+    private void updateDeckView() {
+        boolean want = set.portrait() && started && deckPanel != null && deckPh > 0;
+        if (deckPanel != null) {
+            deckPanel.setVisibility(want ? View.VISIBLE : View.GONE);
+            if (want && !deckRunning) { deckPanel.start(); deckRunning = true; Perf.log(this, "perf: deck start " + deckPw + "x" + deckPh); }
+            else if (!want && deckRunning) { deckPanel.stop(); deckRunning = false; Perf.log(this, "perf: deck stop"); }
+        }
     }
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -124,6 +213,13 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     };
     private void showSecond() {
         if (mLayout == null) return;
+        if (set.portrait()) {  // in portrait mode the second screen always sits under the game on this screen
+            if (second != null) { second.dismiss(); second = null; }
+            SecondActivity.close();
+            updateDeckView();
+            return;
+        }
+        updateDeckView();  // hides the in-screen deck in landscape
         if (!started || !set.second() || typing) {
             if (second != null) { second.dismiss(); second = null; }
             SecondActivity.close();
@@ -156,6 +252,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
         ui.removeCallbacksAndMessages(null);
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+        if (deckPanel != null && deckRunning) { deckPanel.stop(); deckRunning = false; }
         if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());  // the next start needs a fresh process
         super.onDestroy();
     }
@@ -185,8 +282,21 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         sendTouch();
     }
     @Override public void padTouch(MotionEvent e) {
-        // a touch that missed every on-screen control: the game's own touch screen, handled exactly as if the pad were hidden
-        if (mSurface != null && !editingLayout && settingsOverlay == null) mSurface.dispatchTouchEvent(e);
+        // a touch that missed every on-screen control and is inside the game picture: the game's own touch screen
+        if (mSurface == null || editingLayout || editingScreen || settingsOverlay != null) return;
+        MotionEvent copy = MotionEvent.obtain(e);
+        copy.offsetLocation(-mSurface.getLeft(), -mSurface.getTop());
+        mSurface.dispatchTouchEvent(copy);
+        copy.recycle();
+    }
+    @Override public void padDeck(MotionEvent e) {
+        // a touch on the second screen area in portrait mode goes to the deck view
+        if (deckPanel == null || editingLayout || editingScreen || settingsOverlay != null) return;
+        if (deckPanel.getVisibility() != View.VISIBLE || deckPh <= 0) return;
+        MotionEvent copy = MotionEvent.obtain(e);
+        copy.offsetLocation(-deckPanel.getLeft(), -deckPanel.getTop());
+        deckPanel.dispatchTouchEvent(copy);
+        copy.recycle();
     }
     @Override public void padSelect(int element) {
         selectedElement = element;
@@ -195,7 +305,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void padMoved(int element) {
         if (editingLayout) positionEditorPanel();
     }
-    @Override public void padMenu() { if (settingsOverlay == null) openMenu(); }
+    @Override public void padMenu() { if (settingsOverlay == null && !editingScreen) openMenu(); }
 
     // ---- the full settings screen that covers the paused game (Host of SettingsUi)
     @Override public boolean inGame() { return true; }
@@ -221,6 +331,13 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             showPad();
         } else if ("second".equals(key)) {
             showSecond();
+        } else if ("orient".equals(key)) {
+            applyOrientation();
+            showSecond();
+            menuStale = true;
+            ui.post(this::applyLayout);
+            ui.postDelayed(this::applyLayout, 300);
+            ui.post(() -> { if (settingsOverlay != null) onRebuild(); });  // orientation row / second screen row changed
         }
     }
     @Override public void onRestartGame() { restartGame(); }
@@ -230,6 +347,10 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onExportSaves() { }
     @Override public void onMessage(String s) { }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
+    @Override public void onScreenMapEdit() {
+        if (settingsOverlay != null) { closeFullSettings(); ui.post(this::openScreenMapEditor); }
+        else if (menu != null) ui.post(this::openScreenMapEditor);
+    }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;
@@ -278,6 +399,16 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) e = new KeyEvent(e.getAction(), KeyEvent.KEYCODE_DPAD_CENTER);
             return getWindow().superDispatchKeyEvent(e);
         }
+        if (editingScreen) {  // Back saves the game screen box, gamepad B cancels
+            if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+                if (e.getAction() == KeyEvent.ACTION_UP) {
+                    if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) cancelScreenEditor(); else saveScreenEditor();
+                }
+                return true;
+            }
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) return true;
+            return false;
+        }
         if (editingLayout) {  // Back saves and finishes, gamepad B cancels
             if (back || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
                 if (e.getAction() == KeyEvent.ACTION_UP) {
@@ -303,10 +434,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         return super.dispatchKeyEvent(e);
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        return menu != null || settingsOverlay != null ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
+        return menu != null || settingsOverlay != null || editingScreen ? getWindow().superDispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e);
     }
     @Override public void onBackPressed() {
         if (settingsOverlay != null) { if (!settingsUi.onBack()) closeFullSettings(); }
+        else if (editingScreen) saveScreenEditor();
         else if (editingLayout) saveLayoutAndClose();
         else if (menu != null) menuUp();
         else openMenu();
@@ -330,9 +462,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         choice(l, L.t("Touch buttons", "Tombol sentuh"), "touch", new String[]{"auto", "on", "off"},
             new String[]{L.t("Only without a gamepad", "Hanya tanpa gamepad"), L.t("Always", "Selalu"), L.t("Never", "Tidak pernah")});
         opacity(l, dim);
-        choice(l, L.t("Second screen", "Layar kedua"), "second", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
+        if (!set.portrait()) choice(l, L.t("Second screen", "Layar kedua"), "second", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
+        else l.addView(Ui.note(this, L.t("Portrait mode shows the second screen under the game at all times.", "Mode potret selalu menampilkan layar kedua di bawah game.")));
         choice(l, L.t("Show frame rate", "Tampilkan FPS"), "fps", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
         l.addView(Ui.actionRow(this, L.t("Controller layout", "Layout kontrol"), L.t("Move the buttons, change their size", "Geser tombol, ubah ukurannya"), v -> openLayoutPage(sc)));
+        l.addView(Ui.actionRow(this, L.t("Game screen layout", "Pemetaan layar game"), L.t("Move and resize the game picture (16:9, this orientation)", "Geser dan ubah ukuran gambar game (16:9, orientasi ini)"), v -> openScreenMapEditor()));
         l.addView(Ui.sectionLabel(this, L.t("Appearance and more", "Tampilan dan lainnya")));
         l.addView(Ui.actionRow(this, L.t("Theme color", "Warna tema"), Theme.label(set), v ->
             Theme.pick(this, set, () -> { Ui.apply(set); ui.post(this::reopenMenu); })));
@@ -379,7 +513,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             "Geser kontrol ke tempat yang nyaman lalu ketuk untuk mengubah ukurannya. Perubahan disimpan saat kamu memilih Save di layar penggeseran.")));
         l.addView(Ui.actionRow(this, L.t("Move the buttons around", "Geser tombol-tombol"), L.t("Drag a control; Save keeps the changes", "Geser kontrol; Save menyimpan perubahan"), v -> openLayoutEditor()));
         l.addView(Ui.actionRow(this, L.t("Reset to the default layout", "Kembalikan ke layout bawaan"), L.t("Places and sizes of every control", "Posisi dan ukuran semua kontrol"), v -> {
-            set.resetControls();
+            set.resetControls(set.orient());
             pad.reloadLayout();
             pad.setAlpha(set.opacity() / 100f);
             ui.post(() -> showLayoutPage(sc, mainPage, from));
@@ -541,6 +675,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     private void menuUp() { if (menuBack != null) menuBack.run(); else closeMenu(); }
     private void closeMenu() {
+        if (editingScreen) {  // leaving the game menu while the screen mapping editor is still open: drop the changes
+            editingScreen = false;
+            removeScreenEditor();
+            showPad();
+        }
         if (editingLayout) {  // leaving the game menu while the layout editor is still open: drop the changes
             editingLayout = false;
             removeEditorUi();
@@ -556,5 +695,64 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         showPad();
         mSurface.requestFocus();
         nativePauseGame(false);
+    }
+
+    // ---- game screen mapping editor ("Pemetaan layar game"): drag and resize the 16:9 picture box
+    private void openScreenMapEditor() {
+        if (pad == null || editingScreen || !(mLayout instanceof RelativeLayout)) return;
+        int W = mLayout.getWidth(), H = mLayout.getHeight();
+        if (W == 0 || H == 0) { ui.postDelayed(this::openScreenMapEditor, 80); return; }
+        editingScreen = true;
+        screenEditorReturn = getCurrentFocus();
+        nativePauseGame(true);
+        if (menu != null) menu.setVisibility(View.INVISIBLE);
+        pad.release();
+        pad.setVisibility(View.GONE);
+        boolean portrait = set.portrait();
+        float[] def = ScreenMapEditor.defaultRect(portrait, W, H);
+        float[] r = set.screenRect(set.orient());
+        screenEditor = new ScreenMapEditor(this, portrait,
+            r != null ? r[0] : def[0], r != null ? r[1] : def[1], r != null ? r[2] : def[2]);
+        addContentView(screenEditor, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout holder = new FrameLayout(this);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(Ui.round(this, 0xf0000000 | (Ui.BG & 0x00ffffff), 16, 0x55ffffff));
+        bar.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        bar.addView(Ui.rowButton(this, L.t("Reset", "Reset"), false, v -> {
+            float[] d2 = ScreenMapEditor.defaultRect(set.portrait(), Math.max(1, mLayout.getWidth()), Math.max(1, mLayout.getHeight()));
+            if (screenEditor != null) screenEditor.reset(d2[0], d2[1], d2[2]);
+        }));
+        bar.addView(Ui.rowButton(this, L.t("Cancel", "Batal"), false, v -> cancelScreenEditor()));
+        bar.addView(Ui.rowButton(this, L.t("Save", "Simpan"), true, v -> saveScreenEditor()));
+        int bw = Math.min(Ui.dp(this, 400), W * 4 / 5);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(bw, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        bp.topMargin = Ui.dp(this, 12);
+        holder.addView(bar, bp);
+        addContentView(holder, new FrameLayout.LayoutParams(-1, -1));
+        screenEditorUi = holder;
+        Perf.log(this, "perf: screen editor open orient=" + set.orient() + " screen=" + W + "x" + H);
+    }
+    private void saveScreenEditor() {
+        if (!editingScreen || screenEditor == null) return;
+        set.setScreenRect(set.orient(), screenEditor.rx(), screenEditor.ry(), screenEditor.rw());
+        closeScreenEditor();
+        applyLayout();
+    }
+    private void cancelScreenEditor() { if (editingScreen) closeScreenEditor(); }
+    private void removeScreenEditor() {
+        if (screenEditor != null && screenEditor.getParent() != null) ((ViewGroup) screenEditor.getParent()).removeView(screenEditor);
+        screenEditor = null;
+        if (screenEditorUi != null && screenEditorUi.getParent() != null) ((ViewGroup) screenEditorUi.getParent()).removeView(screenEditorUi);
+        screenEditorUi = null;
+    }
+    private void closeScreenEditor() {
+        if (!editingScreen) return;
+        editingScreen = false;
+        removeScreenEditor();
+        if (menu != null) menu.setVisibility(View.VISIBLE);
+        showPad();
+        if (screenEditorReturn != null && menu != null) screenEditorReturn.requestFocus();
+        screenEditorReturn = null;
     }
 }

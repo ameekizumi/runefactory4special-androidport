@@ -4,6 +4,7 @@ void* glProc(const char*); extern bool g_es;
 #include <SDL.h>
 #include <atomic>
 #include <map>
+#include <time.h>
 
 #include <memory>
 #include <mutex>
@@ -163,11 +164,23 @@ static constexpr bool kFixedScreen = false;
 #endif
 void esTexTest();
 std::atomic<bool> g_paused{false};  // the launcher menu is open
+static std::atomic<long long> g_audPerfTotal{0}, g_audPerfMax{0}, g_audPerfN{0};
+static long long perfNs() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000000000ll + t.tv_nsec; }
+/** Perf report: how long the audio callback took since the last report. Resets the counters. */
+void audio_perf_take(long* n, double* avg_ms, double* max_ms) {
+  long cnt = (long)g_audPerfN.exchange(0);
+  long long tot = g_audPerfTotal.exchange(0), mx = g_audPerfMax.exchange(0);
+  if (n) *n = cnt;
+  if (avg_ms) *avg_ms = cnt ? (double)tot / cnt / 1e6 : 0;
+  if (max_ms) *max_ms = (double)mx / 1e6;
+}
 static void audioMix(void*, Uint8* out, int n) {
   memset(out, 0, n);
   if (g_paused) return;
-  std::vector<std::shared_ptr<VDev>> l;
-  { std::lock_guard<std::mutex> k(g_audM); l = g_aud; }
+  long long t0 = perfNs();
+  static std::vector<std::shared_ptr<VDev>> l;  // reused: no allocation per audio buffer
+  l.clear();
+  { std::lock_guard<std::mutex> k(g_audM); if (g_aud.empty()) return; l.assign(g_aud.begin(), g_aud.end()); }
   static std::vector<float> tmp; tmp.resize(n / 4);
   for (auto& d : l) {
     if (!d) continue;
@@ -182,6 +195,11 @@ static void audioMix(void*, Uint8* out, int n) {
     for (int i = 0; i < got / 4; i++) ((float*)out)[i] += tmp[i];
   }
   for (int i = 0; i < n / 4; i++) ((float*)out)[i] = std::clamp(((float*)out)[i], -1.f, 1.f);
+  long long dur = perfNs() - t0;
+  g_audPerfTotal.fetch_add(dur, std::memory_order_relaxed);
+  g_audPerfN.fetch_add(1, std::memory_order_relaxed);
+  long long o = g_audPerfMax.load(std::memory_order_relaxed);
+  while (dur > o && !g_audPerfMax.compare_exchange_weak(o, dur, std::memory_order_relaxed)) { }
 }
 static std::shared_ptr<VDev> vdev(u32 id) { std::lock_guard<std::mutex> k(g_audM); return id >= 2 && id - 2 < g_aud.size() ? g_aud[id - 2] : nullptr; }
 

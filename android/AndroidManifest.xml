@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amee.rf4s" android:versionCode="17" android:versionName="0.8.4" android:installLocation="auto">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amee.rf4s" android:versionCode="18" android:versionName="0.9.0" android:installLocation="auto">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
   <uses-feature android:glEsVersion="0x00030002" android:required="true" />
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -9,14 +9,14 @@
   <uses-permission android:name="android.permission.VIBRATE" />
   <application android:label="Rune Factory 4S" android:icon="@mipmap/icon" android:allowBackup="false" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true"
       android:theme="@style/App" android:hardwareAccelerated="true" android:largeHeap="true" android:isGame="true" android:appCategory="game">
-    <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:launchMode="singleTask"
+    <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="unspecified" android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
-    <activity android:name=".GameActivity" android:process=":game" android:exported="false" android:launchMode="singleTask" android:screenOrientation="sensorLandscape"
+    <activity android:name=".GameActivity" android:process=":game" android:exported="false" android:launchMode="singleTask" android:screenOrientation="unspecified"
         android:alwaysRetainTaskState="true" android:theme="@style/Game"
         android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
     <activity android:name=".SecondActivity" android:process=":game" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:theme="@style/Game"

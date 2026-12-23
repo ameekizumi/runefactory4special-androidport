@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <csignal>
+#include <cstring>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -33,22 +34,69 @@ void host_code(u8* p, size_t n) {
   g_codeAt = p; g_codeLen = n;
 }
 void host_run(Ctx* c, u64, const void* code, int) { ((void (*)(Ctx*, const void*))(c->codeBase + g_rec.enterOff))(c, code); }
-void rt_exit(int c) { rlog("exit after %d frames", g_frames); _exit(c); }
+void rt_exit(int c) {
+  double el = now() - g_startTime;
+  rlog("perf: summary frames=%ld time=%.1fs avg_fps=%.1f worst=%.1fms", g_totalFrames, el, el > 0 ? g_totalFrames / el : 0, g_worstFrameMs);
+  rlog("exit after %d frames", g_frames);
+  _exit(c);
+}
 
 static double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static float g_fps;
+static double g_startTime;
+static long g_totalFrames = 0;
+static float g_worstFrameMs = 0;
 extern std::atomic<bool> g_paused;
 void comp_tick(int frame);
+extern void audio_perf_take(long* n, double* avg_ms, double* max_ms);
+static long rssKb() {
+  FILE* f = fopen("/proc/self/status", "r");
+  if (!f) return 0;
+  char line[256]; long kb = 0;
+  while (fgets(line, sizeof line, f)) if (!strncmp(line, "VmRSS:", 6)) { kb = atol(line + 6); break; }
+  fclose(f);
+  return kb;
+}
+static int cmpF(const void* a, const void* b) { float x = *(const float*)a, y = *(const float*)b; return x < y ? -1 : x > y ? 1 : 0; }
+static const int PERF_MAX = 600;
 void host_frame(SDL_Window* w) {
   comp_tick(g_frames); cheat_tick();
-  static double t0 = now(), last = t0, worst = 0, prev = t0;
+  static double t0 = now(), last = t0, prev = t0, logged = 0;
   static int n = 0;
+  static float ms[PERF_MAX]; static int msi = 0; static long jank = 0;
   while (g_paused) usleep(10000);  // launcher menu is open
-  double t = now(); worst = std::max(worst, t - prev); prev = t; n++;
-  if (g_frames == 1) { int x, y; SDL_GL_GetDrawableSize(w, &x, &y); rlog("first frame, %dx%d", x, y); t0 = t; }
+  double t = now();
+  double dt = t - prev; prev = t;
+  if (g_frames == 1) { int x, y; SDL_GL_GetDrawableSize(w, &x, &y); rlog("first frame, %dx%d", x, y); t0 = logged = t; dt = 0;
+    rlog("perf: first frame after %.2fs, drawable %dx%d", t - g_startTime, x, y); }
+  if (dt > 0 && dt < 5) {
+    float m = (float)(dt * 1000.0);
+    if (msi < PERF_MAX) ms[msi++] = m;
+    if (m > 33.4f && g_frames > 1) jank++;
+    g_totalFrames++; g_worstFrameMs = std::max(g_worstFrameMs, m);
+  }
+  n++;
   if (t - last >= 1) g_fps = n / (t - last);
-  static double logged = t0;
-  if (t - last >= 1) { if (t - logged >= 5) { rlog("frame %d: %.1f fps, longest frame %.0f ms", g_frames, g_fps, worst * 1000); logged = t; } last = t; n = 0; worst = 0; }
+  if (logged > 0 && t - logged >= 5) {
+    int cnt = msi; double sum = 0; float mx = 0;
+    for (int i = 0; i < cnt; i++) { sum += ms[i]; mx = std::max(mx, ms[i]); }
+    float p50 = 0, p95 = 0, p99 = 0;
+    if (cnt > 0) {
+      float* c = (float*)malloc(cnt * sizeof(float));
+      if (c) {
+        memcpy(c, ms, cnt * sizeof(float));
+        qsort(c, cnt, sizeof(float), cmpF);
+        p50 = c[(int)(cnt * 0.50)]; p95 = c[std::min(cnt - 1, (int)(cnt * 0.95))]; p99 = c[std::min(cnt - 1, (int)(cnt * 0.99))];
+        free(c);
+      }
+    }
+    long an = 0; double aavg = 0, amax = 0; audio_perf_take(&an, &aavg, &amax);
+    double avg = cnt ? sum / cnt : 0, span = t - logged;
+    rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)",
+         g_frames, span > 0 ? 1000.0 * cnt / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an);
+    logged = t; msi = 0; jank = 0;
+  }
+  if (t - last >= 1) { last = t; n = 0; }
 }
 
 // Guest address of a position in the translated code, for crash reports
@@ -100,6 +148,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_amee_rf4s_GameActivity_nativePic
 extern "C" JNIEXPORT jfloat JNICALL Java_com_amee_rf4s_GameActivity_nativeFps(JNIEnv*, jclass) { return g_fps; }
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) {
+  g_startTime = now();
   std::string log = opt(c, v, "log");
   if (!log.empty()) { std::string old = log + ".old"; rename(log.c_str(), old.c_str()); if (!freopen(log.c_str(), "w", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf4s", "no log file"); }
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }

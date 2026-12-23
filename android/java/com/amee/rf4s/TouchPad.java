@@ -25,6 +25,8 @@ final class TouchPad extends View {
         void padMenu();
         /** A touch that did not land on any on-screen control: the game's own touch screen. */
         void padTouch(MotionEvent e);
+        /** A touch that landed on the second screen area shown under the game in portrait mode. */
+        void padDeck(MotionEvent e);
         /** The control the player picked while moving them, or -1 when none is picked. */
         void padSelect(int element);
         /** The player let go of a control after moving it. */
@@ -52,11 +54,13 @@ final class TouchPad extends View {
     private final MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[10];
     private final MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[10];
     private final float[] scale = new float[ELEMENTS], baseR = new float[ELEMENTS];
-    private boolean nintendo;
+    private final RectF gameRect = new RectF(), deckRect = new RectF();
+    private boolean nintendo, portrait;
     private float u, stickX, stickY, stickR, knobX, knobY, padX, padY, padR;
     private int stickFinger = -1, dpad, sent = -1, sentLx, sentLy, sentLt, sentRt;
     private int width, height;
     private long owned;  // bit n: pointer n belongs to the pad, not to the game touch screen
+    private long gameBits, deckBits;  // free fingers handed to the game touch screen / to the second screen view
     private boolean editing;
     private int dragElement = -1, dragFinger = -1, selected = -1;
     private float grabDx, grabDy;
@@ -72,6 +76,18 @@ final class TouchPad extends View {
         for (int i = 0; i < ELEMENTS; i++) scale[i] = 1f;
     }
     void setNintendo(boolean n) { nintendo = n; place(width, height); invalidate(); }
+    /** Portrait mode uses its own usual button places and its own saved layout. */
+    void setPortrait(boolean p) {
+        if (portrait == p) return;
+        portrait = p; place(width, height); invalidate();
+    }
+    /** Rectangle of the game picture on the screen; touches outside it do not go to the game. */
+    void setGameRect(float x, float y, float w, float h) { gameRect.set(x, y, x + Math.max(1, w), y + Math.max(1, h)); }
+    /** Rectangle of the second screen under the game in portrait mode, empty when there is none. */
+    void setDeckRect(float x, float y, float w, float h) {
+        if (w > 0 && h > 0) deckRect.set(x, y, x + w, y + h); else deckRect.setEmpty();
+    }
+    private String orient() { return portrait ? "portrait" : "landscape"; }
     /** Reads the saved places and sizes again, for example after Cancel or a reset. */
     void reloadLayout() { place(width, height); invalidate(); }
     /** While editing, fingers drag the controls instead of playing the game. */
@@ -79,7 +95,7 @@ final class TouchPad extends View {
         if (editing == e) return;
         editing = e; dragElement = -1; dragFinger = -1; selected = -1;
         if (e) release();
-        owned = 0;
+        owned = 0; gameBits = 0; deckBits = 0;
         invalidate();
     }
     boolean editing() { return editing; }
@@ -97,6 +113,8 @@ final class TouchPad extends View {
     private void place(int w, int h) {
         width = w; height = h;
         if (w == 0) return;
+        if (gameRect.isEmpty()) gameRect.set(0, 0, w, h);
+        String o = orient();
         u = Math.min(h / 100f, w / 170f);  // 1 unit = 1% of the height on a 16:9 screen
         float fx = w - 21 * u, fy = h - 24 * u, d = 11.5f * u;
         for (int i = 0; i < 4; i++) baseR[i] = 7 * u;
@@ -117,7 +135,7 @@ final class TouchPad extends View {
         key(10, MENU, "≡", w / 2f, 6 * u, baseR[10]);
         float sx = 22 * u, sy = h - 24 * u, dx = 50 * u, dy = h - 15 * u;
         for (int i = 0; i < ELEMENTS; i++) {  // the player's own places win over the usual ones
-            float[] p = set.controlPos(NAMES[i]);
+            float[] p = set.controlPos(o, NAMES[i]);
             if (p == null) continue;
             float x = p[0] * w, y = p[1] * h;
             if (i == STICK_E) { sx = x; sy = y; }
@@ -127,7 +145,7 @@ final class TouchPad extends View {
         stickX = sx; stickY = sy; knobX = sx; knobY = sy;
         padX = dx; padY = dy;
         for (int i = 0; i < ELEMENTS; i++) {
-            scale[i] = set.controlSize(NAMES[i]) / 100f;
+            scale[i] = set.controlSize(o, NAMES[i]) / 100f;
             applyRadius(i);
         }
     }
@@ -174,7 +192,7 @@ final class TouchPad extends View {
         float[] fx = new float[ELEMENTS], fy = new float[ELEMENTS];
         int[] pct = new int[ELEMENTS];
         for (int i = 0; i < ELEMENTS; i++) { fx[i] = ex(i) / width; fy[i] = ey(i) / height; pct[i] = elementSize(i); }
-        set.saveControls(NAMES, fx, fy, pct);
+        set.saveControls(orient(), NAMES, fx, fy, pct);
     }
     /** Top of a panel of this size that covers no control, as near to the middle of the screen as it can be. */
     float freePanelY(float panelW, float panelH) {
@@ -297,12 +315,19 @@ final class TouchPad extends View {
         boolean cancel = act == MotionEvent.ACTION_CANCEL;
         if (!cancel && (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN)) {
             int id = e.getPointerId(ix);
-            int hit = pick(e.getX(ix), e.getY(ix));
+            float dx = e.getX(ix), dy = e.getY(ix);
+            int hit = pick(dx, dy);
             if (hit == STICK_E) { if (stickFinger < 0) stickFinger = id; }
             if (hit >= 0 && id >= 0 && id < 64) owned |= 1L << id;
+            else if (id >= 0 && id < 64) {
+                boolean inGame = gameRect.isEmpty() || gameRect.contains(dx, dy);
+                if (!deckRect.isEmpty() && deckRect.contains(dx, dy) && !inGame) deckBits |= 1L << id;
+                else if (inGame) gameBits |= 1L << id;
+            }
         }
-        forward(e, act, ix);
-        if (cancel) owned = 0;
+        forward(e, act, ix, gameBits, false);
+        forward(e, act, ix, deckBits, true);
+        if (cancel) { owned = 0; gameBits = 0; deckBits = 0; }
 
         boolean menuWas = keys[10].down;
         int was = 0; for (int i = 0; i < keys.length; i++) if (keys[i].down) was |= 1 << i;
@@ -338,7 +363,7 @@ final class TouchPad extends View {
         if (gone >= 0) {
             int id = e.getPointerId(gone);
             if (id == stickFinger) stickFinger = -1;
-            if (id >= 0 && id < 64) owned &= ~(1L << id);
+            if (id >= 0 && id < 64) { owned &= ~(1L << id); gameBits &= ~(1L << id); deckBits &= ~(1L << id); }
         }
         if (!stick) stickFinger = -1;
         knobX = stickX + lx * stickR; knobY = stickY + ly * stickR;
@@ -357,21 +382,22 @@ final class TouchPad extends View {
     }
 
     /**
-     * Hands the fingers that did not land on a control to the game touch screen, keeping their pointer ids so the game
-     * sees a normal touch stream. Fingers of the pad itself never show up there.
+     * Hands the fingers of one destination (game touch screen or the second screen view) over, keeping their pointer
+     * ids so the receiver sees a normal touch stream. Fingers of the pad itself never show up there.
      */
-    private void forward(MotionEvent e, int act, int ix) {
+    private void forward(MotionEvent e, int act, int ix, long bits, boolean toDeck) {
+        if (bits == 0) return;
         if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN
             || act == MotionEvent.ACTION_POINTER_UP || act == MotionEvent.ACTION_UP) {
             int id = e.getPointerId(ix);
-            if (id >= 0 && id < 64 && (owned & (1L << id)) != 0) return;  // a finger of the pad: the game does not see it
+            if (id < 0 || id >= 64 || (bits & (1L << id)) == 0) return;  // the changing finger is not this receiver's
         }
         if (act != MotionEvent.ACTION_DOWN && act != MotionEvent.ACTION_POINTER_DOWN && act != MotionEvent.ACTION_MOVE
             && act != MotionEvent.ACTION_POINTER_UP && act != MotionEvent.ACTION_UP && act != MotionEvent.ACTION_CANCEL) return;
         int n = 0, actionIndex = -1;
         for (int i = 0; i < e.getPointerCount() && n < props.length; i++) {
             int id = e.getPointerId(i);
-            if (id >= 0 && id < 64 && (owned & (1L << id)) != 0) continue;
+            if (id < 0 || id >= 64 || (bits & (1L << id)) == 0) continue;
             props[n].id = id; props[n].toolType = e.getToolType(i);
             coords[n].x = e.getX(i); coords[n].y = e.getY(i);
             coords[n].pressure = e.getPressure(i); coords[n].size = e.getSize(i);
@@ -394,7 +420,7 @@ final class TouchPad extends View {
         }
         MotionEvent copy = MotionEvent.obtain(e.getDownTime(), e.getEventTime(), outAction, n, props, coords,
             e.getMetaState(), e.getButtonState(), e.getXPrecision(), e.getYPrecision(), e.getDeviceId(), 0, e.getSource(), e.getFlags());
-        out.padTouch(copy);
+        if (toDeck) out.padDeck(copy); else out.padTouch(copy);
         copy.recycle();
     }
 
@@ -446,6 +472,7 @@ final class TouchPad extends View {
         for (Key k : keys) k.down = false;
         dpad = 0; stickFinger = -1; knobX = stickX; knobY = stickY;
         sent = 0; sentLx = sentLy = sentLt = sentRt = 0;
+        gameBits = 0; deckBits = 0;
         out.padState(0, 0, 0, 0, 0, 0, 0);
         invalidate();
     }

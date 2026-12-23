@@ -2,6 +2,7 @@ package com.amee.rf4s;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import java.io.File;
@@ -24,6 +25,7 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
         Ui.apply(set);
         L.apply(set);
         Ui.window(this);
+        applyOrientation();
         if (GameFiles.problem(set.game()) == null) {  // the game is ready: no start screen, straight into the game
             startGame();
             return;
@@ -45,6 +47,9 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
             startActivity(new Intent(this, GameActivity.class));
             finish();
         }, 200);
+    }
+    private void applyOrientation() {
+        setRequestedOrientation(set != null && set.portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
     private void startGame() {
         startActivity(new Intent(this, GameActivity.class));
@@ -91,13 +96,19 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public boolean inGame() { return false; }
     @Override public void onBack() { finish(); }
     @Override public void onRebuild() {
+        rebuildUi();
+    }
+    private void rebuildUi() {
         Ui.apply(set);
         L.apply(set);
         Ui.window(this);
+        applyOrientation();
         ui = new SettingsUi(this, set, this);  // build the setup screen again in place; never jump into the game from here
         setContentView(ui.root());
     }
-    @Override public void onSetting(String key) { }
+    @Override public void onSetting(String key) {
+        if ("orient".equals(key)) rebuildUi();
+    }
     @Override public void onRestartGame() { }
     @Override public void onStartGame() { startGame(); }
     @Override public void onChooseGame() { pickGame(); }
@@ -105,4 +116,5 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onExportSaves() { Saves.pickExport(this); }
     @Override public void onMessage(String s) { GameFiles.say(this, s); }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
+    @Override public void onScreenMapEdit() { }
 }
