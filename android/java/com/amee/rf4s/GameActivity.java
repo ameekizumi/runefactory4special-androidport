@@ -119,7 +119,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     @Override public void onConfigurationChanged(Configuration cfg) {
         super.onConfigurationChanged(cfg);
-        ui.post(this::applyLayout);
+        ui.post(() -> {
+            applyLayout();
+            if (settingsOverlay != null) onRebuild();
+            else if (menu != null && !editingLayout && !editingScreen) reopenMenu();
+        });
     }
 
     // ---- screen layout: 16:9 game picture (letterboxed in landscape, on top with the second screen under it in portrait)
@@ -337,7 +341,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             menuStale = true;
             ui.post(this::applyLayout);
             ui.postDelayed(this::applyLayout, 300);
-            ui.post(() -> { if (settingsOverlay != null) onRebuild(); });  // orientation row / second screen row changed
+            ui.postDelayed(() -> { if (settingsOverlay != null) onRebuild(); }, 350);  // rows differ per orientation
         }
     }
     @Override public void onRestartGame() { restartGame(); }
@@ -475,7 +479,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         l.addView(Ui.sectionLabel(this, L.t("Game", "Game")));
         l.addView(Ui.actionRow(this, L.t("Quit game", "Keluar dari game"), L.t("Save in the game first", "Simpan di game dulu"), v -> finish()));
         sc.addView(l);
-        dim.addView(sc, new FrameLayout.LayoutParams(Ui.dp(this, 430), -1, Gravity.END));
+        int menuW = Math.min(Ui.dp(this, 430), Math.round(getResources().getDisplayMetrics().widthPixels * 0.92f));
+        dim.addView(sc, new FrameLayout.LayoutParams(menuW, -1, Gravity.END));
         addContentView(dim, new FrameLayout.LayoutParams(-1, -1));
         menu = dim;
         pad.release();

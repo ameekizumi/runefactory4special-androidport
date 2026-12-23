@@ -3,6 +3,7 @@ package com.amee.rf4s;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import java.io.File;
@@ -107,7 +108,16 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
         setContentView(ui.root());
     }
     @Override public void onSetting(String key) {
-        if ("orient".equals(key)) rebuildUi();
+        if ("orient".equals(key)) {
+            applyOrientation();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (!isFinishing() && ui != null) rebuildUi();
+            }, 300);
+        }
+    }
+    @Override public void onConfigurationChanged(Configuration cfg) {
+        super.onConfigurationChanged(cfg);
+        if (ui != null) rebuildUi();
     }
     @Override public void onRestartGame() { }
     @Override public void onStartGame() { startGame(); }

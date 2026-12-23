@@ -34,18 +34,17 @@ void host_code(u8* p, size_t n) {
   g_codeAt = p; g_codeLen = n;
 }
 void host_run(Ctx* c, u64, const void* code, int) { ((void (*)(Ctx*, const void*))(c->codeBase + g_rec.enterOff))(c, code); }
+static double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+static float g_fps;
+static double g_startTime;
+static long g_totalFrames = 0;
+static float g_worstFrameMs = 0;
 void rt_exit(int c) {
   double el = now() - g_startTime;
   rlog("perf: summary frames=%ld time=%.1fs avg_fps=%.1f worst=%.1fms", g_totalFrames, el, el > 0 ? g_totalFrames / el : 0, g_worstFrameMs);
   rlog("exit after %d frames", g_frames);
   _exit(c);
 }
-
-static double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
-static float g_fps;
-static double g_startTime;
-static long g_totalFrames = 0;
-static float g_worstFrameMs = 0;
 extern std::atomic<bool> g_paused;
 void comp_tick(int frame);
 extern void audio_perf_take(long* n, double* avg_ms, double* max_ms);
