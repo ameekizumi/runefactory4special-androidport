@@ -1,7 +1,6 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -235,12 +234,9 @@ final class SettingsUi {
     }
 
     private void confirmRestart(String why, Runnable onCancel) {
-        new AlertDialog.Builder(a)
-            .setTitle(L.t("Restart the game?", "Mulai ulang game?"))
-            .setMessage(why + "\n\n" + L.t("Restart now, or cancel to keep the old setting.", "Mulai ulang sekarang, atau batal untuk memakai pengaturan lama."))
-            .setPositiveButton(L.t("Restart now", "Mulai ulang"), (d, w) -> host.onRestartGame())
-            .setNegativeButton(L.t("Cancel", "Batal"), (d, w) -> { if (onCancel != null) onCancel.run(); })
-            .setOnCancelListener(d -> { if (onCancel != null) onCancel.run(); })
-            .show();
+        Ui.dialog(this.a, L.t("Restart the game?", "Mulai ulang game?"),
+            why + "\n\n" + L.t("Restart now, or cancel to keep the old setting.", "Mulai ulang sekarang, atau batal untuk memakai pengaturan lama."),
+            L.t("Restart now", "Mulai ulang"), host::onRestartGame,
+            L.t("Cancel", "Batal"), onCancel);
     }
 }

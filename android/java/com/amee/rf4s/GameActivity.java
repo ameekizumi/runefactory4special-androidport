@@ -58,8 +58,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private int tabs;  // what the second screen holds down
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
-    @Override protected String[] getArguments() {
+    @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }    @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
         // with the Indonesian mod on, the game reads a folder of links that adds the mod files under Bundle/00_mods
         String gameDir = IdMod.gameDir(this, set.game(), set.modId());
@@ -257,10 +256,12 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             nativePauseGame(false);
         }
     }
-    /** Closes this game and starts a new one, now with the new settings (cheats, the Indonesian mod, ...). */
+    /** Closes this game and starts a new one with the new settings. The start process launches it, so the app goes back into the game instead of the home screen. */
     private void restartGame() {
-        Intent i = new Intent(this, GameActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (set.modId()) IdMod.filesDir(this);  // copy the mod out now, so the fresh game starts quickly
+        Intent i = new Intent(this, LauncherActivity.class);
+        i.putExtra(LauncherActivity.EXTRA_RESTART, true);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(i);
         finish();  // onDestroy ends this game process so the next start is fresh
     }

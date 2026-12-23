@@ -1,7 +1,7 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -35,9 +35,8 @@ final class Theme {
 
     /** Opens the color picker. {@code changed} runs after a color was saved. */
     static void pick(Activity a, Settings set, Runnable changed) {
-        LinearLayout l = Ui.column(a);
-        int p = Ui.dp(a, 20);
-        l.setPadding(p, Ui.dp(a, 4), p, 0);
+        LinearLayout content = Ui.column(a);
+        content.setPadding(Ui.dp(a, 2), Ui.dp(a, 10), Ui.dp(a, 2), Ui.dp(a, 4));
 
         final float[] hsv = new float[3];
         Color.colorToHSV(0xff000000 | Integer.parseInt(set.theme(), 16), hsv);
@@ -45,12 +44,12 @@ final class Theme {
         final GradientDrawable sg = Ui.round(a, 0, 16, 0x33ffffff);
         final View swatch = new View(a);
         swatch.setBackground(sg);
-        l.addView(swatch, new LinearLayout.LayoutParams(-1, Ui.dp(a, 56)));
+        content.addView(swatch, new LinearLayout.LayoutParams(-1, Ui.dp(a, 56)));
 
         final TextView hex = Ui.medium(a, "", 16, Ui.TEXT);
         hex.setGravity(Gravity.CENTER);
         hex.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 4));
-        l.addView(hex);
+        content.addView(hex);
 
         final SeekBar[] bars = new SeekBar[3];
         final Runnable show = () -> {
@@ -59,7 +58,7 @@ final class Theme {
             hex.setText("#" + hex(c));
         };
 
-        l.addView(Ui.sectionLabel(a, L.t("Ready made colors", "Warna siap pakai")));
+        content.addView(Ui.sectionLabel(a, L.t("Ready made colors", "Warna siap pakai")));
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(a);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -87,10 +86,10 @@ final class Theme {
                 });
                 row.addView(b);
             }
-            l.addView(row);
+            content.addView(row);
         }
 
-        l.addView(Ui.sectionLabel(a, L.t("Any color", "Warna bebas")));
+        content.addView(Ui.sectionLabel(a, L.t("Any color", "Warna bebas")));
         String[] names = {L.t("Hue", "Hue"), L.t("Saturation", "Saturasi"), L.t("Brightness", "Kecerahan")};
         int[] maxes = {359, 100, 95};  // brightness runs from 5% to 100%
         int[] cur = {Math.round(hsv[0]), Math.round(hsv[1] * 100), Math.round(hsv[2] * 100) - 5};
@@ -116,22 +115,27 @@ final class Theme {
                 @Override public void onStopTrackingTouch(SeekBar b) { }
             });
             bars[i] = s;
-            l.addView(row);
+            content.addView(row);
         }
         show.run();
 
-        new AlertDialog.Builder(a)
-            .setTitle(L.t("Theme color", "Warna tema"))
-            .setView(l)
-            .setPositiveButton(L.t("Apply", "Terapkan"), (d, w) -> {
-                set.set("theme", hex(Color.HSVToColor(hsv)));
-                changed.run();
-            })
-            .setNeutralButton(L.t("Default", "Bawaan"), (d, w) -> {
-                set.set("theme", Settings.DEFAULT_THEME);
-                changed.run();
-            })
-            .setNegativeButton(L.t("Cancel", "Batal"), null)
-            .show();
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Ui.dp(a, 14), 0, 0);
+        buttons.addView(Ui.rowButton(a, L.t("Default", "Bawaan"), false, v -> {
+            holder[0].dismiss();
+            set.set("theme", Settings.DEFAULT_THEME);
+            changed.run();
+        }));
+        buttons.addView(Ui.rowButton(a, L.t("Cancel", "Batal"), false, v -> holder[0].dismiss()));
+        buttons.addView(Ui.rowButton(a, L.t("Apply", "Terapkan"), true, v -> {
+            holder[0].dismiss();
+            set.set("theme", hex(Color.HSVToColor(hsv)));
+            changed.run();
+        }));
+        Dialog d = Ui.sheet(a, L.t("Theme color", "Warna tema"), content, buttons, true);
+        holder[0] = d;
+        d.show();
     }
 }

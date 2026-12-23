@@ -1,6 +1,7 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -12,10 +13,12 @@ import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -259,5 +262,60 @@ final class Ui {
         t.setPadding(dp(c, 6), dp(c, 10), dp(c, 6), dp(c, 2));
         t.setLineSpacing(0, 1.15f);
         return t;
+    }
+
+    // ---- dialogs in the theme colors (the plain Android dialog stays grey whatever the theme is)
+    /** A card dialog: title on top, the content (inside a scroll area when tall) and a row of buttons below. */
+    static Dialog sheet(Activity a, CharSequence title, View content, View buttons, boolean scrollable) {
+        Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = column(a);
+        card.setBackground(round(a, CARD, 20, 0x2bffffff));
+        int p = dp(a, 18);
+        card.setPadding(p, p, p, p);
+        if (title != null) card.addView(medium(a, title, 19, TEXT));
+        if (content != null) {
+            if (scrollable) {
+                ScrollView sc = new ScrollView(a);
+                sc.setClipToPadding(false);
+                sc.addView(content);
+                int h = Math.max(dp(a, 140), (int) (a.getResources().getDisplayMetrics().heightPixels * 0.6f));
+                card.addView(sc, new LinearLayout.LayoutParams(-1, h));
+            } else {
+                card.addView(content);
+            }
+        }
+        if (buttons != null) card.addView(buttons);
+        d.setContentView(card);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(Math.min((int) (a.getResources().getDisplayMetrics().widthPixels * 0.86f), dp(a, 440)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        return d;
+    }
+    /**
+     * A themed confirmation or message dialog. Backing out or tapping outside counts as the negative choice.
+     * Pass null for the labels that should not appear.
+     */
+    static Dialog dialog(Activity a, CharSequence title, CharSequence message, String positive, Runnable onPositive, String negative, Runnable onNegative) {
+        LinearLayout body = column(a);
+        if (message != null && message.length() > 0) {
+            TextView m = text(a, message, 14, DIM);
+            m.setLineSpacing(0, 1.2f);
+            m.setPadding(0, dp(a, 10), 0, 0);
+            body.addView(m);
+        }
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(a, 14), 0, 0);
+        if (negative != null) row.addView(rowButton(a, negative, false, v -> { holder[0].dismiss(); if (onNegative != null) onNegative.run(); }));
+        if (positive != null) row.addView(rowButton(a, positive, true, v -> { holder[0].dismiss(); if (onPositive != null) onPositive.run(); }));
+        Dialog d = sheet(a, title, body, row, false);
+        holder[0] = d;
+        d.setOnCancelListener(di -> { if (onNegative != null) onNegative.run(); });
+        d.show();
+        return d;
     }
 }

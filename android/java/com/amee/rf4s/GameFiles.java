@@ -1,7 +1,6 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -48,19 +47,17 @@ final class GameFiles {
     /** Opens the Android page for file access when it is still missing; true when it was missing. */
     static boolean askFiles(Activity a) {
         if (hasFiles()) return false;
-        new AlertDialog.Builder(a)
-            .setTitle(L.t("Access to files", "Akses ke file"))
-            .setMessage(L.t("The game reads its files straight from the folder you choose, so Android has to allow file access for this app.",
-                "Game membaca file langsung dari folder yang kamu pilih, jadi Android perlu memberi izin akses file ke aplikasi ini."))
-            .setPositiveButton(L.t("Open settings", "Buka pengaturan"), (d, w) ->
-                a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + a.getPackageName()))))
-            .setNegativeButton(L.t("Cancel", "Batal"), null)
-            .show();
+        Ui.dialog(a, L.t("Access to files", "Akses ke file"),
+            L.t("The game reads its files straight from the folder you choose, so Android has to allow file access for this app.",
+                "Game membaca file langsung dari folder yang kamu pilih, jadi Android perlu memberi izin akses file ke aplikasi ini."),
+            L.t("Open settings", "Buka pengaturan"),
+            () -> a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + a.getPackageName()))),
+            L.t("Cancel", "Batal"), null);
         return true;
     }
 
     static void say(Activity a, String s) {
-        new AlertDialog.Builder(a).setMessage(s).setPositiveButton(L.t("OK", "Oke"), null).show();
+        Ui.dialog(a, null, s, L.t("OK", "Oke"), null, null, null);
     }
 
     static String realPath(Uri tree) {

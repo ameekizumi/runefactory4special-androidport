@@ -1,7 +1,6 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import java.io.BufferedInputStream;
@@ -69,11 +68,10 @@ final class Saves {
                 "Tidak ada save Rune Factory 4 Special di zip ini. Namanya seperti rf4_s00.sav dan rf4_sys.sav."));
             return;
         }
-        new AlertDialog.Builder(a)
-            .setTitle(L.t("Import saves", "Impor save"))
-            .setMessage(L.t("Import ", "Impor ") + String.join(", ", names) + L.t("? Saves with the same name are replaced, and the old ones are kept as .bak files.",
-                "? Save dengan nama sama akan diganti, dan yang lama disimpan sebagai file .bak."))
-            .setPositiveButton(L.t("Import", "Impor"), (d, w) -> {
+        Ui.dialog(a, L.t("Import saves", "Impor save"),
+            L.t("Import ", "Impor ") + String.join(", ", names) + L.t("? Saves with the same name are replaced, and the old ones are kept as .bak files.",
+                "? Save dengan nama sama akan diganti, dan yang lama disimpan sebagai file .bak."),
+            L.t("Import", "Impor"), () -> {
                 File dir = Settings.saveDir(a);
                 try {
                     for (String n : names) {
@@ -90,9 +88,7 @@ final class Saves {
                 } catch (IOException e) {
                     GameFiles.say(a, L.t("Import failed: ", "Impor gagal: ") + e.getMessage());
                 }
-            })
-            .setNegativeButton(L.t("Cancel", "Batal"), null)
-            .show();
+            }, L.t("Cancel", "Batal"), null);
     }
     private static void exportSaves(Activity a, Uri u) {
         int n = 0;

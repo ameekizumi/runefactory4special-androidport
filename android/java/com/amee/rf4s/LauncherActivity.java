@@ -12,11 +12,14 @@ import java.io.File;
  */
 public final class LauncherActivity extends Activity implements SettingsUi.Host {
     private static final int PICK_GAME = 1;
+    /** Set when the running game asked for a restart: the fresh game is started from here, in its own new process. */
+    static final String EXTRA_RESTART = "restart";
     private Settings set;
     private SettingsUi ui;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_RESTART, false)) { restartIntoGame(); return; }
         set = new Settings(this);
         Ui.apply(set);
         L.apply(set);
@@ -27,6 +30,21 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
         }
         ui = new SettingsUi(this, set, this);
         setContentView(ui.root());
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_RESTART, false)) restartIntoGame();
+    }
+    /** A short black screen, then the game starts again with the new settings (new process, so nothing of the old game is left). */
+    private void restartIntoGame() {
+        ui = null;
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xff000000));
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (isFinishing()) return;
+            startActivity(new Intent(this, GameActivity.class));
+            finish();
+        }, 200);
     }
     private void startGame() {
         startActivity(new Intent(this, GameActivity.class));
