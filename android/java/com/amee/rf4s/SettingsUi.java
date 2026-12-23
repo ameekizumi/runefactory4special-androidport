@@ -44,7 +44,7 @@ final class SettingsUi {
     SettingsUi(Activity a, Settings set, Host host) {
         this.a = a; this.set = set; this.host = host;
         root = new FrameLayout(a);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackground(Ui.backgroundDrawable(a));
         show(PAGE_MAIN);
     }
     View root() { return root; }
@@ -72,8 +72,7 @@ final class SettingsUi {
     }
     private LinearLayout pageColumn() {
         LinearLayout col = Ui.column(a);
-        col.setBackgroundColor(Ui.BG);
-        int p = Ui.dp(a, 16);
+                int p = Ui.dp(a, 16);
         col.setPadding(p, 0, p, Ui.dp(a, 36));
         return col;
     }
@@ -201,7 +200,7 @@ final class SettingsUi {
             L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
             v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
-        col.addView(Ui.note(a, L.t("Game version 0.9.1 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.1 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.2 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.2 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

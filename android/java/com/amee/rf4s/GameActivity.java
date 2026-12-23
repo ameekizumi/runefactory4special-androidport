@@ -401,7 +401,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         pad.setVisibility(View.GONE);
         settingsUi = new SettingsUi(this, set, this);
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setBackgroundColor(Ui.BG);
+        wrap.setBackground(Ui.backgroundDrawable(this));
         wrap.addView(settingsUi.root(), new FrameLayout.LayoutParams(-1, -1));
         addContentView(wrap, new FrameLayout.LayoutParams(-1, -1));
         settingsOverlay = wrap;
@@ -492,9 +492,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         dim.setBackgroundColor(0xb0000000); dim.setClickable(true);
         ScrollView sc = new ScrollView(this);
         sc.setFillViewport(true);
-        sc.setBackgroundColor(Ui.BG);
+        sc.setBackground(Ui.backgroundDrawable(this));
         LinearLayout l = Ui.column(this);
-        l.setBackgroundColor(Ui.BG);
         int p = Ui.dp(this, 18);
         l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 28));
         l.addView(Ui.heading(this, L.t("Game paused", "Game dijeda"), 22));
@@ -542,7 +541,6 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     private void showLayoutPage(ScrollView sc, View mainPage, View from) {
         LinearLayout l = Ui.column(this);
-        l.setBackgroundColor(Ui.BG);
         int p = Ui.dp(this, 18);
         l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 24));
         menuBack = () -> {
@@ -586,7 +584,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
 
         FrameLayout holder = new FrameLayout(this);  // not clickable: touches outside the panel still reach the controls
         LinearLayout panel = Ui.column(this);
-        panel.setBackground(Ui.round(this, 0xf0000000 | (Ui.BG & 0x00ffffff), 16, 0x55ffffff));
+        panel.setBackground(Ui.round(this, 0xf0000000 | (Ui.CARD & 0x00ffffff), 16, 0x55ffffff));
         int q = Ui.dp(this, 14);
         panel.setPadding(q, q, q, q);
         editorTitle = Ui.medium(this, L.t("Drag a control to move it", "Geser kontrol untuk memindahkannya"), 15, Ui.TEXT);
@@ -673,7 +671,6 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private void openCheats(ScrollView sc) {
         View main = sc.getChildAt(0);
         LinearLayout l = Ui.column(this);
-        l.setBackgroundColor(Ui.BG);
         int p = Ui.dp(this, 18);
         l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 24));
         View from = getCurrentFocus();
@@ -766,7 +763,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         FrameLayout holder = new FrameLayout(this);
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackground(Ui.round(this, 0xf0000000 | (Ui.BG & 0x00ffffff), 16, 0x55ffffff));
+        bar.setBackground(Ui.round(this, 0xf0000000 | (Ui.CARD & 0x00ffffff), 16, 0x55ffffff));
         bar.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
         bar.addView(Ui.rowButton(this, L.t("Reset", "Reset"), false, v -> {
             float[] g2 = ScreenMapEditor.defaultGameRect(set.portrait(), Math.max(1, mLayout.getWidth()), Math.max(1, mLayout.getHeight()));

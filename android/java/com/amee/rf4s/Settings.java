@@ -59,6 +59,38 @@ final class Settings {
         String v = get("theme", DEFAULT_THEME).trim().toLowerCase(Locale.ROOT);
         return v.matches("[0-9a-f]{6}") ? v : DEFAULT_THEME;
     }
+    private static boolean hex6(String v) { return v != null && v.matches("[0-9a-fA-F]{6}"); }
+    /** Accent color of the theme ("theme.accent", falling back to the older "theme"). */
+    String themeAccent() {
+        String v = get("theme.accent", "").trim();
+        if (!hex6(v)) v = theme();
+        return v.toLowerCase(Locale.ROOT);
+    }
+    /** Background color 1 as rrggbb, or null when it should be derived from the accent. */
+    String themeBg1() { String v = get("theme.bg1", "").trim(); return hex6(v) ? v.toLowerCase(Locale.ROOT) : null; }
+    /** Background gradient's second color as rrggbb, or null when the background is a single color. */
+    String themeBg2() { String v = get("theme.bg2", "").trim(); return hex6(v) ? v.toLowerCase(Locale.ROOT) : null; }
+    /** Card / panel color as rrggbb, or null when it should be derived from the accent. */
+    String themeCard() { String v = get("theme.card", "").trim(); return hex6(v) ? v.toLowerCase(Locale.ROOT) : null; }
+    /** Gradient direction: "v" (top to bottom), "h" (left to right) or "d" (diagonal). */
+    String themeDir() { String v = get("theme.dir", "v"); return v.equals("h") || v.equals("d") ? v : "v"; }
+    /** Saves a whole theme at once. Empty bg2 means a single background color. */
+    void setTheme(String accent, String bg1, String bg2, String card, String dir) {
+        load();
+        p.setProperty("theme", accent);
+        p.setProperty("theme.accent", accent);
+        if (hex6(bg1)) p.setProperty("theme.bg1", bg1); else p.remove("theme.bg1");
+        if (hex6(bg2)) p.setProperty("theme.bg2", bg2); else p.remove("theme.bg2");
+        if (hex6(card)) p.setProperty("theme.card", card); else p.remove("theme.card");
+        p.setProperty("theme.dir", dir.equals("h") || dir.equals("d") ? dir : "v");
+        save();
+    }
+    /** Puts the theme back to the usual green look derived from one accent color. */
+    void resetTheme() {
+        load();
+        for (String k : new String[]{"theme", "theme.accent", "theme.bg1", "theme.bg2", "theme.card", "theme.dir"}) p.remove(k);
+        save();
+    }
     /** The startup cheats as they were saved, for putting them back when a restart is cancelled. */
     void restoreCheats(String csv) {
         load();
