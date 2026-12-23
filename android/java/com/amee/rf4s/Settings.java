@@ -108,19 +108,19 @@ final class Settings {
     }
     void resetControls() { resetControls("landscape"); }
 
-    /** Game screen box for one screen orientation as fractions of the screen width/height, or null for the default. */
+    /** Game screen box for one screen orientation: x, y and width as fractions of the screen, or null for the default. The height follows from the 16:9 game shape. */
     float[] screenRect(String orient) {
         String v = get("screen.rect." + orientKey(orient), "");
         String[] a = v.split(",");
-        if (a.length != 4) return null;
+        if (a.length < 3) return null;
         try {
-            float x = Float.parseFloat(a[0]), y = Float.parseFloat(a[1]), w = Float.parseFloat(a[2]), h = Float.parseFloat(a[3]);
-            if (x >= 0 && y >= 0 && w >= 0.15f && h >= 0.12f && x + w <= 1.0001f && y + h <= 1.0001f) return new float[]{x, y, w, h};
+            float x = Float.parseFloat(a[0]), y = Float.parseFloat(a[1]), w = Float.parseFloat(a[2]);
+            if (x >= 0 && y >= 0 && w >= 0.12f && w <= 1.0001f && x + w <= 1.0001f) return new float[]{x, y, w};
         } catch (NumberFormatException ignored) { }
         return null;
     }
-    void setScreenRect(String orient, float x, float y, float w, float h) {
-        set("screen.rect." + orientKey(orient), String.format(Locale.ROOT, "%.4f,%.4f,%.4f,%.4f", x, y, w, h));
+    void setScreenRect(String orient, float x, float y, float w) {
+        set("screen.rect." + orientKey(orient), String.format(Locale.ROOT, "%.4f,%.4f,%.4f", x, y, w));
     }
     void resetScreenRect(String orient) {
         load();
