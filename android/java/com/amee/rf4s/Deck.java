@@ -146,7 +146,7 @@ final class Deck {
         float x = 14 * u, c = top / 2 - 1.5f * u, i = 38 * u;
         Pic p = g.pic(String.format(Locale.ROOT, "icon_season%02d_eng", s.season + 1), true, 4);
         if (p != null) { g.image(p, x, c - i / 2, i, i, 1); x += i + 10 * u; }
-        String day = "Day " + s.day;
+        String day = L.t("Day ", "Hari ") + s.day;
         g.text(day, x, c + 9 * u, 25 * u, 1, 0, CREAM); x += g.width(day, 25 * u, 1) + 18 * u;
         boolean night = s.hour >= 18 || s.hour < 6;
         p = g.pic(String.format(Locale.ROOT, "icon_weather%02d", night && s.weather == 0 ? 12 : s.weather + 1), true, 4);
@@ -204,7 +204,7 @@ final class Deck {
         float x0 = body[0], y0 = body[1], bw = body[2], bh = body[3];
         Pic m = s.map.isEmpty() ? null : g.pic(s.map, false, 2);
         if (m == null) {
-            if (s.map.isEmpty()) g.text("There is no map for this place", x0 + bw / 2, y0 + bh / 2, 21 * u, 1, 1, alpha(INK, 0.6f));
+            if (s.map.isEmpty()) g.text(L.t("There is no map for this place", "Belum ada peta untuk tempat ini"), x0 + bw / 2, y0 + bh / 2, 21 * u, 1, 1, alpha(INK, 0.6f));
             return;
         }
         // the part of the picture that is drawn on fills the space; positions are 0 to 255 on the whole picture
@@ -251,7 +251,7 @@ final class Deck {
         float cell = bw / cols, gap = 7 * u;
         int rows = (s.items.size() + cols - 1) / cols;
         scrollMax = Math.max(0, rows * cell - bh); scroll = Math.max(0, Math.min(scroll, scrollMax));
-        if (s.items.isEmpty()) g.text("Your bag is empty", x0 + bw / 2, y0 + bh / 2, 21 * u, 1, 1, alpha(INK, 0.6f));
+        if (s.items.isEmpty()) g.text(L.t("Your bag is empty", "Tas kamu masih kosong"), x0 + bw / 2, y0 + bh / 2, 21 * u, 1, 1, alpha(INK, 0.6f));
         g.clip(x0, y0 - 6 * u, bw, bh + 12 * u);
         for (int i = 0; i < s.items.size(); i++) {
             float x = x0 + i % cols * cell + gap / 2, y = y0 + i / cols * cell + gap / 2 - scroll, c = cell - gap;
