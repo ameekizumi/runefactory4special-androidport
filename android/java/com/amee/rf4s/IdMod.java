@@ -26,7 +26,7 @@ import java.util.Map;
  */
 final class IdMod {
     private static final String TAG = "rf4s";
-    static final String VERSION = "1.3.2";
+    static final String VERSION = "1.3.2-pc1";
     static final String ASSET_DIR = "mod_id";
     private static final String[] TEXT_LOCALES = {"eng", "deu", "fra", "jpn", "kor", "twn", "chn"};
     private static final String[] TEX_LOCALES = {"_eng", "_deu", "_fra", "_kor", "_twn", "_chn"};

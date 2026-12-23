@@ -187,11 +187,6 @@ final class SettingsUi {
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
             v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
         col.addView(Ui.note(a, L.t("Game version 0.8 · Rune Factory 4 Special Android port", "Versi aplikasi 0.8 · Port Android Rune Factory 4 Special")));
-        if (GameFiles.problem(set.game()) == null) {
-            col.addView(Ui.actionRow(a, L.t("Export original game texts (mod fix)", "Ekspor teks asli game (perbaikan mod)"),
-                L.t("Copies the game's own rf3mc/rf3Txt files to Download/rf4s-texts", "Menyalin file rf3mc/rf3Txt asli game ke Download/rf4s-texts"),
-                v -> host.onExportGameTexts()));
-        }
         return scroll(col);
     }
 
