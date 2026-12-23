@@ -120,15 +120,29 @@ final class TextDump {
         }
     }
 
-    // ---- the small binary plist reader Manifest.plist needs
+    // ---- the Muteki binary plist reader Manifest.plist needs (26-byte trailer, root at top_object + 8,
+    //      dictionary references are always 4 bytes; falls back to the Apple layout if that does not fit)
     static Object plist(byte[] b) throws IOException {
         if (b.length < 40 || b[0] != 'b' || b[1] != 'p' || b[2] != 'l' || b[3] != 'i' || b[4] != 's' || b[5] != 't')
             throw new IOException("Manifest.plist is not a binary plist");
-        int offSize = b[b.length - 26] & 0xff, refSize = b[b.length - 25] & 0xff;
-        long num = be(b, b.length - 24, 8), top = be(b, b.length - 16, 8), tab = be(b, b.length - 8, 8);
-        if (offSize < 1 || offSize > 8 || refSize < 1 || refSize > 8 || num <= 0 || top >= num || tab < 8 || tab >= b.length)
-            throw new IOException("bad plist trailer");
-        return new P(b, offSize, refSize, tab).obj((int) top, 0);
+        Exception first = null;
+        try {
+            int t = b.length - 26;
+            int os = b[t] & 0xff, rs = b[t + 1] & 0xff;
+            long num = be(b, t + 2, 8), top = be(b, t + 10, 8), tab = be(b, t + 18, 8);
+            if ((os == 4 || os == 8) && rs >= 1 && rs <= 8 && num > 0 && tab >= 8 && tab + num * os <= b.length - 26) {
+                return new P(b, os, rs, tab).at((int) (top + 8), 0);
+            }
+        } catch (Exception e) { first = e; }
+        try {
+            int os = b[b.length - 26] & 0xff, rs = b[b.length - 25] & 0xff;
+            long num = be(b, b.length - 24, 8), top = be(b, b.length - 16, 8), tab = be(b, b.length - 8, 8);
+            if (os < 1 || os > 8 || rs < 1 || rs > 8 || num <= 0 || top >= num || tab < 8 || tab + num * os > b.length - 32)
+                throw new IOException("bad plist trailer");
+            return new P(b, os, rs, tab).ref((int) top, 0);
+        } catch (Exception e) {
+            throw new IOException("bad plist trailer" + (first != null ? " (" + first + ")" : ""));
+        }
     }
     private static long be(byte[] b, long off, int n) {
         long v = 0;
@@ -140,58 +154,63 @@ final class TextDump {
         P(byte[] b, int os, int rs, long tab) { this.b = b; this.os = os; this.rs = rs; this.tab = tab; }
         long len(int at, int info) { return info != 15 ? info : be(b, at, 1 << (b[at] & 15)); }
         int start(int at, int info) { return info != 15 ? at : at + 1 + (1 << (b[at] & 15)); }
-        Object obj(int ref, int depth) throws IOException {
-            if (depth > 64) throw new IOException("plist too deep");
-            long off = be(b, tab + (long) ref * os, os);
+        Object ref(int idx, int depth) throws IOException {
+            if (idx < 0) throw new IOException("bad ref");
+            long off = be(b, tab + (long) idx * os, os);
             if (off < 0 || off >= b.length - 1) throw new IOException("bad object offset");
-            int at = (int) off, marker = b[at] & 0xff, type = marker >> 4, info = marker & 15;
+            return at((int) off, depth);
+        }
+        Object at(int at, int depth) throws IOException {
+            if (depth > 64) throw new IOException("plist too deep");
+            if (at < 0 || at >= b.length - 1) throw new IOException("bad object offset");
+            int marker = b[at] & 0xff, type = marker >> 4, info = marker & 15;
             int p = at + 1;
             switch (type) {
                 case 0x0: return info == 9 ? Boolean.TRUE : info == 8 ? Boolean.FALSE : null;
                 case 0x1: {
                     int n = 1 << info;
-                    if (p + n > b.length) throw new IOException("bad int");
+                    if (n > 8 || p + n > b.length) throw new IOException("bad int");
                     long v = 0;
-                    for (int i = 0; i < n; i++) v = (v << 8) | (b[p + i] & 0xff);
-                    if (n == 4) return (long) (int) v;
+                    for (int i = 0; i < n; i++) v = (v << 8) | (b[p + i] & 0xff);  // 8 bytes are signed in Java's long
                     return v;
                 }
                 case 0x2: {
                     int n = 1 << info;
                     if (n == 4) return (double) Float.intBitsToFloat((int) be(b, p, 4));
-                    return Double.longBitsToDouble(be(b, p, 8));
+                    if (n == 8) return Double.longBitsToDouble(be(b, p, 8));
+                    return null;
                 }
                 case 0x3: return null;
                 case 0x4: return null;  // data blobs are not part of the manifest
                 case 0x5: {
                     long n = len(p, info);
                     int s = start(p, info);
-                    if (s + n > b.length) throw new IOException("bad ascii string");
+                    if (n < 0 || s + n > b.length) throw new IOException("bad ascii string");
                     return new String(b, s, (int) n, StandardCharsets.ISO_8859_1);
                 }
                 case 0x6: {
                     long n = len(p, info);
                     int s = start(p, info);
-                    if (s + n * 2 > b.length || n > 1 << 20) throw new IOException("bad utf16 string");
+                    if (n < 0 || n > (1 << 20) || s + n * 2 > b.length) throw new IOException("bad utf16 string");
                     return new String(b, s, (int) n * 2, StandardCharsets.UTF_16BE);
                 }
                 case 0x8: return be(b, p, Math.min(8, info + 1));
                 case 0xA: {
                     long n = len(p, info);
                     int s = start(p, info);
-                    if (n > 10000000 || s + n * rs > b.length) throw new IOException("bad array");
+                    if (n < 0 || n > 10000000 || s + n * rs > b.length) throw new IOException("bad array");
                     List<Object> l = new ArrayList<>((int) n);
-                    for (int i = 0; i < n; i++) l.add(obj((int) be(b, s + (long) i * rs, rs), depth + 1));
+                    for (int i = 0; i < n; i++) l.add(ref((int) be(b, s + (long) i * rs, rs), depth + 1));
                     return l;
                 }
                 case 0xD: {
                     long n = len(p, info);
                     int s = start(p, info);
-                    if (n > 10000000 || s + n * 2 * rs > b.length) throw new IOException("bad dict");
+                    if (n < 0 || n > 10000000 || s + n * 8 > b.length) throw new IOException("bad dict");  // Muteki: refs are 4 bytes
                     Map<String, Object> m = new LinkedHashMap<>();
                     for (int i = 0; i < n; i++) {
-                        Object k = obj((int) be(b, s + (long) i * rs, rs), depth + 1);
-                        Object v = obj((int) be(b, s + ((long) n + i) * rs, rs), depth + 1);
+                        Object k = ref((int) be(b, s + (long) i * 4, 4), depth + 1);
+                        Object v = ref((int) be(b, s + ((long) n + i) * 4, 4), depth + 1);
                         m.put(String.valueOf(k), v);
                     }
                     return m;
