@@ -103,12 +103,6 @@ final class SettingsUi {
             });
             if (e != null) start.setAlpha(0.5f);
             col.addView(start);
-            col.addView(Ui.actionRow(a, L.t("Choose the PC game folder", "Pilih folder game PC"),
-                set.game().isEmpty() ? L.t("Not chosen yet", "Belum dipilih") : set.game(),
-                v -> chooseGame()));
-            col.addView(Ui.actionRow(a, L.t("Choose a .sqsh game file", "Pilih file game .sqsh"),
-                GameFiles.isImage(set.game()) ? set.game() : L.t("Compressed game image, read without unpacking it", "Image game terkompresi, dibaca tanpa diekstrak"),
-                v -> chooseGameImage()));
         } else {
             LinearLayout card = Ui.card(a);
             card.addView(Ui.medium(a, "✔  " + L.t("Game running", "Game sedang berjalan"), 16, Ui.OK));
@@ -119,6 +113,15 @@ final class SettingsUi {
             card.addView(det);
             col.addView(card);
         }
+        // the game source can be changed at any time; inside the game it asks to restart first
+        col.addView(Ui.actionRow(a, L.t("Choose the PC game folder", "Pilih folder game PC"),
+            set.game().isEmpty() ? L.t("Not chosen yet", "Belum dipilih") : set.game(),
+            v -> chooseGame()));
+        col.addView(Ui.actionRow(a, L.t("Choose a .sqsh game file", "Pilih file game .sqsh"),
+            GameFiles.isImage(set.game()) ? set.game() : L.t("Compressed game image, read without unpacking it", "Image game terkompresi, dibaca tanpa diekstrak"),
+            v -> chooseGameImage()));
+        if (inGame) col.addView(Ui.note(a, L.t("Changing the game folder or file needs a new start of the game.",
+            "Mengganti folder atau file game perlu memulai ulang game.")));
         col.addView(Ui.sectionLabel(a, L.t("Saves", "Save")));
         col.addView(Ui.actionRow(a, GameFiles.saveStatus(a), null, null));
         if (!inGame) {

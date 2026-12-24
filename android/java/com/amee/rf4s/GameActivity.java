@@ -44,6 +44,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativeEscape();
     static native int[] nativePicture(String name, boolean trim, int times);
     static GameActivity current;
+    private static final int PICK_GAME = 1, PICK_IMAGE = 5;
 
     private Settings set;
     private TouchPad pad;
@@ -367,7 +368,32 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected void onStop() { started = false; tickPlay(); ui.removeCallbacks(playTick); showSecond(); super.onStop(); }
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
-        LogExport.handleResult(this, req, res, d);
+        if (LogExport.handleResult(this, req, res, d)) return;
+        if (req != PICK_GAME && req != PICK_IMAGE) return;
+        if (res != RESULT_OK || d == null || d.getData() == null) return;
+        String path = req == PICK_GAME ? GameFiles.realPath(d.getData()) : GameFiles.realFile(d.getData());
+        if (path == null) {
+            GameFiles.say(this, L.t("This is not on the device or its memory card.", "Ini tidak ada di perangkat atau kartu memori."));
+            return;
+        }
+        if (req == PICK_GAME && !new File(path, "RF4S.exe").isFile()) {  // choosing the folder above the game is an easy mistake
+            File[] sub = new File(path).listFiles();
+            if (sub != null) for (File f : sub) if (new File(f, "RF4S.exe").isFile()) { path = f.getPath(); break; }
+        }
+        String e = GameFiles.problem(path);
+        if (e != null) { GameFiles.say(this, e); return; }
+        final String chosen = path;
+        Ui.dialog(this, L.t("Restart the game?", "Mulai ulang game?"),
+            L.t("The game source is now:\n", "Sumber game sekarang:\n") + chosen + "\n\n"
+                + L.t("Restart now to use it?", "Mulai ulang sekarang untuk memakainya?"),
+            L.t("Restart now", "Mulai ulang"), () -> { set.set("game", chosen); restartGame(); },
+            L.t("Cancel", "Batal"), null);
+    }
+    private void pickGame() {
+        if (!GameFiles.askFiles(this)) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_GAME);
+    }
+    private void pickGameImage() {
+        if (!GameFiles.askFiles(this)) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_IMAGE);
     }
 
     @Override protected void onDestroy() {
@@ -465,7 +491,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     @Override public void onRestartGame() { restartGame(); }
     @Override public void onStartGame() { }
-    @Override public void onChooseGame() { }
+    @Override public void onChooseGame() { pickGame(); }
     @Override public void onImportSaves() { }
     @Override public void onExportSaves() { }
     @Override public void onMessage(String s) { }
@@ -474,7 +500,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (settingsOverlay != null) { closeFullSettings(); ui.post(this::openScreenMapEditor); }
         else if (menu != null) ui.post(this::openScreenMapEditor);
     }
-    @Override public void onChooseGameImage() { }
+    @Override public void onChooseGameImage() { pickGameImage(); }
     @Override public void onExportLog() { LogExport.pick(this); }
 
     private void openFullSettings() {
