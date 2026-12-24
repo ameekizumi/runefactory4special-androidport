@@ -117,6 +117,16 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (set == null) return;
         setRequestedOrientation(set.portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
+    /**
+     * SDL drops a surface that does not fit the requested orientation (SDLSurface.surfaceChanged: a portrait activity
+     * with a wider-than-tall surface is "skipped", leaving mIsSurfaceReady false). In portrait mode our game picture is a
+     * wide 16:9 box inside a portrait activity, so SDL is told the surface is a landscape one; otherwise the GL surface is
+     * never made again after the app returns from the background and the picture stays black.
+     */
+    @Override public int getRequestedOrientation() {
+        if (set != null && set.portrait()) return ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        return super.getRequestedOrientation();
+    }
 
     @Override protected void onCreate(Bundle b) {
         set = new Settings(this);
@@ -452,6 +462,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private void checkSdlResumeSoon() { sdlChecks = 0; ui.removeCallbacks(sdlCheck); ui.postDelayed(sdlCheck, 250); }
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
+        if (Saves.handleResult(this, req, res, d, null, this::restartGame)) return;
         if (LogExport.handleResult(this, req, res, d)) return;
         if (ModInstall.handleResult(this, req, res, d, (ok, msg) -> {
             if (!ok) { GameFiles.say(this, msg); return; }
@@ -586,8 +597,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onRestartGame() { restartGame(); }
     @Override public void onStartGame() { }
     @Override public void onChooseGame() { pickGame(); }
-    @Override public void onImportSaves() { }
-    @Override public void onExportSaves() { }
+    @Override public void onImportSaves() { Saves.pickImport(this); }
+    @Override public void onExportSaves() { Saves.pickExport(this); }
     @Override public void onMessage(String s) { }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
     @Override public void onScreenMapEdit() {

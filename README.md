@@ -47,7 +47,7 @@ No second screen? The game plays normally on one screen.
 ## ✨ Features
 
 - Runs from your own Steam game folder, or from one compressed `.sqsh` image (SquashFS with zstd or gzip blocks) read directly without unpacking it
-- Import and export saves as a zip
+- Import and export saves as a zip (or import several .sav slot files at once) from the start screen or from the full settings screen
 - Xbox or Nintendo button layout, with matching button pictures in the game
 - Touch buttons that hide when a gamepad is connected, with adjustable opacity
 - Press Android **Back** while playing to open the port's settings
@@ -56,7 +56,7 @@ No second screen? The game plays normally on one screen.
 - **Keep running in background** (on by default): a small notification keeps the paused game in memory while you open other apps (optional foreground service)
 - **Export log** in the full settings screen for bug reports (performance, image and error lines)
 - Built-in cheats, all off by default, for every start or only while playing ([list](#-cheats))
-- **Mods from .zip files** (Nexus Mods, translations, ...): install them in the settings, switch each one on or off, and the game restarts to apply them. The Indonesian translation mod is installed the same way; its files are no longer packed in the app
+- **Mods from .zip files** (Nexus Mods, translations, ...): install them in the settings, switch each one on or off, move an important mod to the top so a newer mod cannot cover its files, or remove it; the game restarts to apply changes. The Indonesian translation mod is installed the same way; its files are no longer packed in the app
 
 ## 🪄 Cheats
 

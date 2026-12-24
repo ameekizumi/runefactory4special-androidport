@@ -304,12 +304,8 @@ final class Ui {
         r.view = row;
         return r;
     }
-    /** Row with a switch on the right; the whole row toggles it. */
-    static final class ToggleRow { LinearLayout view; Switch toggle; }
-    static ToggleRow toggleRow(Context c, String title, String sub, boolean checked, CompoundButton.OnCheckedChangeListener l) {
-        ToggleRow r = new ToggleRow();
-        LinearLayout row = rowBase(c, false, null);
-        row.addView(texts(c, title, sub, null), new LinearLayout.LayoutParams(0, -2, 1));
+    /** The switch used by the toggle rows (and by rows that need their own layout). */
+    static Switch makeSwitch(Context c, boolean checked, CompoundButton.OnCheckedChangeListener l) {
         Switch sw = new Switch(c);
         sw.setShowText(false);
         sw.setChecked(checked);
@@ -317,6 +313,15 @@ final class Ui {
         sw.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0xffffffff, 0xffc7d0cc}));
         sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{GREEN, 0xff3d4642}));
         if (l != null) sw.setOnCheckedChangeListener(l);
+        return sw;
+    }
+    /** Row with a switch on the right; the whole row toggles it. */
+    static final class ToggleRow { LinearLayout view; Switch toggle; }
+    static ToggleRow toggleRow(Context c, String title, String sub, boolean checked, CompoundButton.OnCheckedChangeListener l) {
+        ToggleRow r = new ToggleRow();
+        LinearLayout row = rowBase(c, false, null);
+        row.addView(texts(c, title, sub, null), new LinearLayout.LayoutParams(0, -2, 1));
+        Switch sw = makeSwitch(c, checked, l);
         row.addView(sw);
         row.setFocusable(true); row.setClickable(true);
         row.setOnClickListener(v -> { if (sw.isEnabled()) sw.toggle(); });

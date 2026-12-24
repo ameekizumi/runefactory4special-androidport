@@ -44,24 +44,53 @@ final class Mods {
 
     private static File modsDir(Context c) { File d = new File(c.getFilesDir(), "mods"); d.mkdirs(); return d; }
 
-    /** All installed mods, sorted by name. Moves the Indonesian mod bundled in older versions in on first use. */
-    static List<Mod> list(Context c) {
+    /** Ids in priority order: first = wins over the mods below it when both carry the same file. */
+    static List<String> order(Context c) {
         migrateLegacy(c);
+        List<String> have = new ArrayList<>();
+        File[] dirs = modsDir(c).listFiles();
+        if (dirs != null) for (File d : dirs) if (d.isDirectory() && !d.getName().startsWith(".")) have.add(d.getName());
+        Collections.sort(have);
+        List<String> out = new ArrayList<>();
+        String v = new Settings(c).get("modorder", "");
+        for (String s : v.split(",")) {
+            String id = s.trim();
+            if (!id.isEmpty() && have.contains(id) && !out.contains(id)) out.add(id);
+        }
+        for (String id : have) if (!out.contains(id)) out.add(id);  // installed before there was an order
+        return out;
+    }
+
+    static void setOrder(Context c, List<String> ids) {
+        StringBuilder b = new StringBuilder();
+        for (String id : ids) { if (b.length() > 0) b.append(','); b.append(id); }
+        new Settings(c).set("modorder", b.toString());
+    }
+
+    /** Moves a mod to the top: it now wins over every other mod when they carry the same file. */
+    static void moveToTop(Context c, String id) {
+        List<String> o = order(c);
+        o.remove(id);
+        o.add(0, id);
+        setOrder(c, o);
+    }
+
+    /** All installed mods in priority order (first = top), with the name bundled in older versions moved in on first use. */
+    static List<Mod> list(Context c) {
         Settings set = new Settings(c);
         List<Mod> out = new ArrayList<>();
-        File[] dirs = modsDir(c).listFiles();
-        if (dirs != null) for (File d : dirs) {
-            if (!d.isDirectory() || d.getName().startsWith(".")) continue;
+        for (String id : order(c)) {
+            File d = new File(modsDir(c), id);
+            if (!d.isDirectory()) continue;
             Mod m = new Mod();
-            m.id = d.getName();
+            m.id = id;
             String n = readText(new File(d, ".name")).trim();
-            m.name = n.isEmpty() ? m.id : n;
-            m.enabled = !set.get("mod." + m.id, "on").equals("off");
+            m.name = n.isEmpty() ? id : n;
+            m.enabled = !set.get("mod." + id, "on").equals("off");
             File[] fs = d.listFiles();
             if (fs != null) for (File f : fs) if (f.isFile() && !f.getName().startsWith(".")) m.files++;
             out.add(m);
         }
-        Collections.sort(out, new Comparator<Mod>() { @Override public int compare(Mod x, Mod y) { return x.name.compareToIgnoreCase(y.name); } });
         return out;
     }
 
@@ -74,11 +103,13 @@ final class Mods {
         return s.length() == 0 ? "-" : s.toString();
     }
 
-    /** Name in Bundle/00_mods -> real file path, from every enabled mod. Later mods replace the files of earlier ones. */
+    /** Name in Bundle/00_mods -> real file path, from every enabled mod. The mod highest in the list wins a file. */
     private static Map<String, String> links(Context c) {
         Map<String, String> out = new LinkedHashMap<>();
         File md = modsDir(c);
-        for (Mod m : list(c)) {
+        List<Mod> ms = list(c);
+        for (int i = ms.size() - 1; i >= 0; i--) {  // lowest priority first, so the mods above it overwrite its files
+            Mod m = ms.get(i);
             if (!m.enabled) continue;
             File[] fs = new File(md, m.id).listFiles();
             if (fs == null) continue;
@@ -205,12 +236,19 @@ final class Mods {
         }
         writeText(new File(dir, ".name"), title);
         new Settings(c).set("mod." + dir.getName(), "on");  // a freshly installed mod is on at once
+        List<String> o = order(c);
+        o.remove(dir.getName());
+        o.add(dir.getName());  // lowest priority at first, so it cannot silently cover a mod the player already had
+        setOrder(c, o);
         return new String[]{dir.getName(), title, String.valueOf(count)};
     }
 
     static void remove(Context c, String id) {
         deleteTree(new File(modsDir(c), id));
-        new Settings(c).remove("mod." + id);
+        Settings s = new Settings(c);
+        s.remove("mod." + id);
+        List<String> o = order(c);
+        if (o.remove(id)) setOrder(c, o);
     }
 
     private static String slug(String s) {

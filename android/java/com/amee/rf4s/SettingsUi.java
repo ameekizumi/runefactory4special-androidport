@@ -8,6 +8,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import java.util.Arrays;
 
@@ -140,17 +141,15 @@ final class SettingsUi {
         col.addView(keepRow.view);
         col.addView(Ui.sectionLabel(a, L.t("Saves", "Save")));
         col.addView(Ui.actionRow(a, GameFiles.saveStatus(a), null, null));
-        if (!inGame) {
-            col.addView(Ui.actionRow(a, L.t("Import saves from a zip", "Impor save dari zip"),
-                L.t("Replaces saves with the same name", "Mengganti save dengan nama yang sama"), v -> {
-                    if (!GameFiles.hasFiles()) GameFiles.askFiles(a); else host.onImportSaves();
-                }));
-            col.addView(Ui.actionRow(a, L.t("Export saves to a zip", "Ekspor save ke zip"),
-                L.t("Backup or move them to your PC", "Backup atau pindahkan ke PC"), v -> host.onExportSaves()));
-        } else {
-            col.addView(Ui.note(a, L.t("Import and export saves are on the start screen when the game is not running.",
-                "Impor dan ekspor save ada di layar awal saat game tidak berjalan.")));
-        }
+        col.addView(Ui.actionRow(a, L.t("Import saves (.zip or .sav)", "Impor save (.zip atau .sav)"),
+            L.t("Pick a zip holding rf4_s00.sav, rf4_s01.sav, rf4_sys.sav ... or several .sav files at once (one file per slot). Same names are replaced, old ones kept as .bak, other slots stay",
+                "Pilih zip berisi rf4_s00.sav, rf4_s01.sav, rf4_sys.sav ... atau beberapa file .sav sekaligus (satu file per slot). Nama sama diganti, yang lama jadi .bak, slot lain tetap"),
+            v -> {
+                if (!GameFiles.hasFiles()) GameFiles.askFiles(a); else host.onImportSaves();
+            }));
+        col.addView(Ui.actionRow(a, L.t("Export saves to a zip", "Ekspor save ke zip"),
+            L.t("Every slot file plus the system file into one zip (backup or move to your PC)", "Semua file slot plus file sistem ke satu zip (backup atau pindahkan ke PC)"),
+            v -> host.onExportSaves()));
 
         // controls
         col.addView(Ui.sectionLabel(a, L.t("Controls", "Kontrol")));
@@ -198,11 +197,23 @@ final class SettingsUi {
         java.util.List<Mods.Mod> mods = Mods.list(a);
         if (mods.isEmpty()) col.addView(Ui.note(a, L.t("No mods installed yet. Install one from a .zip file, for example from Nexus Mods or a translation.",
             "Belum ada mod terpasang. Pasang dari file .zip, misalnya dari Nexus Mods atau terjemahan.")));
-        for (final Mods.Mod m : mods) {
+        for (int i = 0; i < mods.size(); i++) {
+            final Mods.Mod m = mods.get(i);
+            final int pos = i;
+            LinearLayout card = Ui.card(a);
+            LinearLayout head = new LinearLayout(a);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout tx = Ui.column(a);
+            tx.addView(Ui.medium(a, m.name, 16, Ui.TEXT));
+            TextView sub = Ui.text(a, L.t(m.files + (m.files == 1 ? " file" : " files") + " · priority " + (pos + 1) + (pos == 0 ? " (wins)" : ""),
+                m.files + " file · urutan " + (pos + 1) + (pos == 0 ? " (tertinggi)" : "")), 13, Ui.DIM);
+            sub.setPadding(0, Ui.dp(a, 3), 0, 0);
+            tx.addView(sub);
+            head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
             final boolean[] quiet = {false};
-            final Ui.ToggleRow[] row = new Ui.ToggleRow[1];
-            row[0] = Ui.toggleRow(a, m.name, L.t(m.files + (m.files == 1 ? " file" : " files"), m.files + " file"), m.enabled, null);
-            row[0].toggle.setOnCheckedChangeListener((b, checked) -> {
+            final Switch[] sw = {Ui.makeSwitch(a, m.enabled, null)};
+            sw[0].setOnCheckedChangeListener((b, checked) -> {
                 if (quiet[0] || checked == m.enabled) return;
                 Mods.setEnabled(a, m.id, checked);
                 if (host.inGame()) {
@@ -210,19 +221,25 @@ final class SettingsUi {
                         "Mengaktifkan atau mematikan mod perlu memulai ulang game."), () -> {
                             Mods.setEnabled(a, m.id, m.enabled);
                             quiet[0] = true;
-                            row[0].toggle.setChecked(m.enabled);
+                            sw[0].setChecked(m.enabled);
                             quiet[0] = false;
                         });
                 }
             });
-            row[0].view.setOnLongClickListener(v -> { askRemoveMod(m); return true; });
-            col.addView(row[0].view);
+            head.addView(sw[0]);
+            card.addView(head);
+            LinearLayout btns = new LinearLayout(a);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            if (pos > 0) btns.addView(Ui.rowButton(a, L.t("Move to top", "Pindah ke atas"), false, v -> moveModToTop(m)));
+            btns.addView(Ui.rowButton(a, L.t("Remove", "Hapus"), false, v -> askRemoveMod(m)));
+            card.addView(btns);
+            col.addView(card);
         }
         col.addView(Ui.actionRow(a, L.t("Install mod from .zip", "Pasang mod dari .zip"),
             L.t("Pick a mod archive (Nexus Mods, translations, ...)", "Pilih arsip mod (Nexus Mods, terjemahan, ...)"),
             v -> chooseModZip()));
-        col.addView(Ui.note(a, L.t("A mod is laid over the game files without changing them and is on as soon as it is installed. Long-press a mod to remove it. Changing mods needs a new start of the game.",
-            "Mod dipasang di atas file game tanpa mengubahnya dan langsung aktif setelah dipasang. Tekan lama sebuah mod untuk menghapusnya. Mengubah mod perlu memulai ulang game.")));
+        col.addView(Ui.note(a, L.t("A mod is laid over the game files without changing them and is on as soon as it is installed. When two mods carry the same file, the one higher in this list wins: move an important mod to the top so a newer mod cannot cover it. Changing mods needs a new start of the game.",
+            "Mod dipasang di atas file game tanpa mengubahnya dan langsung aktif setelah dipasang. Jika dua mod punya file yang sama, mod yang lebih atas di daftar ini yang dipakai: pindahkan mod penting ke atas agar tidak tertimpa mod baru. Mengubah mod perlu memulai ulang game.")));
 
         // cheats
         col.addView(Ui.sectionLabel(a, L.t("Cheats", "Cheat")));
@@ -238,7 +255,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.8 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.8 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.9 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.9 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
@@ -301,6 +318,20 @@ final class SettingsUi {
     private void chooseModZip() {
         if (GameFiles.askFiles(a)) return;
         host.onPickModZip();
+    }
+
+    /** Puts a mod first in the list so its files win over every mod below it. */
+    private void moveModToTop(final Mods.Mod m) {
+        final java.util.List<String> before = Mods.order(a);
+        Mods.moveToTop(a, m.id);
+        if (host.inGame()) {
+            confirmRestart(L.t("Changing the mod order needs a new start of the game.", "Mengubah urutan mod perlu memulai ulang game."), () -> {
+                Mods.setOrder(a, before);
+                host.onRebuild();
+            });
+        } else {
+            host.onRebuild();
+        }
     }
 
     private void askRemoveMod(final Mods.Mod m) {
