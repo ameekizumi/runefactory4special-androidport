@@ -165,6 +165,7 @@ static constexpr bool kFixedScreen = false;
 void esTexTest();
 std::atomic<bool> g_paused{false};  // the launcher menu is open
 void* g_glCtx = nullptr;  // the GL context of the game window; SDL hands it back and forth across background pauses
+SDL_Window* g_sdlWindow = nullptr;  // the window of the game (host_android.cpp binds the context to it again after a pause)
 static std::atomic<long long> g_audPerfTotal{0}, g_audPerfMax{0}, g_audPerfN{0};
 static long long perfNs() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000000000ll + t.tv_nsec; }
 /** Perf report: how long the audio callback took since the last report. Resets the counters. */
@@ -300,6 +301,7 @@ void reg_gfx() {
     }
     SDL_Window* r = SDL_CreateWindow(t, x, y, w, h, f);
     if (!r) rlog("  failed: %s", SDL_GetError());
+    else g_sdlWindow = r;
     return r;
   });
   DEF("SDL_GL_CreateContext", [](SDL_Window* w) { void* c = SDL_GL_CreateContext(w); g_glCtx = c; rlog("SDL_GL_CreateContext %p %s", c, c ? "" : SDL_GetError()); return c; });

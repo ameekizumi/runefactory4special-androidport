@@ -38,6 +38,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativeSetLayout(boolean nintendo);
     static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePauseGame(boolean paused);
+    static native void nativeAppState(int state);  // bit 0 started, bit 1 surface ready, bit 2 window focus
     static native float nativeFps();
     static native String nativeState(boolean on);
     static native int nativeStateSeq();  // goes up when the second screen data changed
@@ -224,6 +225,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             float f = nativeFps();
             fps.setText(String.format("%.0f fps", f));
             if (!connToastShown && f > 1f) { connToastShown = true; showConnToast(virtualControllerName()); }
+            updateNativeAppState();
             ui.postDelayed(this, 1000);
         }
     };
@@ -370,16 +372,19 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         Perf.log(this, "perf: onStart" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : "") + " " + sdlState());
         showSecond();
         ui.postDelayed(playTick, 1000);
+        updateNativeAppState();
         checkSdlResumeSoon();
     }
     @Override protected void onResume() {
         super.onResume();
         Perf.log(this, "perf: onResume " + sdlState());
+        updateNativeAppState();
         checkSdlResumeSoon();
     }
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         Perf.log(this, "perf: focus " + hasFocus + " " + sdlState());
+        updateNativeAppState();
         if (hasFocus) checkSdlResumeSoon();
     }
     @Override protected void onStop() {
@@ -388,9 +393,17 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         ui.removeCallbacks(playTick);
         ui.removeCallbacks(sdlCheck);
         Perf.log(this, "perf: onStop" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : "") + " " + sdlState());
+        updateNativeAppState();
         showSecond();
         super.onStop();
         Perf.log(this, "perf: onStop done " + sdlState());
+    }
+    /** Tells the game thread (see pausePump in host_android.cpp) whether the app is visible and has a surface. */
+    private void updateNativeAppState() {
+        boolean ready = false;
+        try { ready = mSurface != null && mSurface.mIsSurfaceReady; } catch (Throwable ignored) { }
+        int s = (started ? 1 : 0) | (ready ? 2 : 0) | (SDLActivity.mHasFocus ? 4 : 0);
+        nativeAppState(s);
     }
     // ---- SDL's own Android lifecycle can lose the resume after our pause menu was open while the screen went off
     // (the SDL thread then stays parked in SDL's pause and the picture stays black). These checks see to it that the
@@ -558,7 +571,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         else if (menu != null) ui.post(this::openScreenMapEditor);
     }
     @Override public void onChooseGameImage() { pickGameImage(); }
-    @Override public void onExportLog() { LogExport.pick(this); }
+    @Override public void onExportLog() { LogExport.exportNow(this); }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;

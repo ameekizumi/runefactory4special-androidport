@@ -61,25 +61,48 @@ static long rssKb() {
 static int cmpF(const void* a, const void* b) { float x = *(const float*)a, y = *(const float*)b; return x < y ? -1 : x > y ? 1 : 0; }
 static const int PERF_MAX = 600;
 extern void* g_glCtx;  // the GL context made for the game window (rt_gfx.cpp)
-static bool g_bgPaused;  // the app went to the background while the emulator's own menu held the game
+extern SDL_Window* g_sdlWindow;  // the SDL window of the game (rt_gfx.cpp)
+static std::atomic<int> g_appState{-1};  // from Java: bit 0 = activity started, bit 1 = surface ready, bit 2 = window focus
+static bool g_ctxReleased;  // the pause handed the GL context back and it is not bound to the (new) surface yet
 
-// The emulator's pause menu (and its settings screens) stop the game loop, so nothing else polls SDL. SDL's Android
-// event pump is what hands the GL context back when Android pauses the app (screen off) and makes it current again on
-// return. Leaving it idle across a pause + screen off left a black picture that needed a new start, so it is kept going
-// here: pumping, draining the app events (so SDL finishes its pause) and parking the thread while the app is away.
+// Binds the game's GL context to the window's current surface again once the app is visible and Android has made a
+// surface. Returns true when the context is bound. Safe to call from any frame.
+static bool bindContextAgain() {
+  int s = g_appState.load(std::memory_order_relaxed);
+  if (s < 0 || (s & 1) == 0 || (s & 2) == 0 || !g_glCtx || !g_sdlWindow) return false;
+  if (SDL_GL_MakeCurrent(g_sdlWindow, g_glCtx) != 0 || SDL_GL_GetCurrentContext() != g_glCtx) return false;
+  g_ctxReleased = false;
+  rlog("android: GL context bound to the window again (%p)", g_glCtx);
+  return true;
+}
+
+// While the emulator's own menu, its settings or an editor holds the game (g_paused) the game loop does not run.
+// SDL's Android pause is not left to SDL's own event pump here: in its blocking mode the pump parks the SDL thread in
+// SDL_SemWait(Android_ResumeSem), and after "pause menu open + screen off" that resume was sometimes never handed
+// back (the picture stayed black). So the two things that matter are done directly: hand the GL context back before
+// Android destroys the window surface, and bind the game's context to the new surface when the app is back.
 static void pausePump() {
+  bool failLogged = false;
+  int lastState = -2;
+  double lastFailLog = 0;
   while (g_paused) {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-      if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND) {
-        if (!g_bgPaused) { g_bgPaused = true; rlog("android: app to background while paused (emu menu open)"); }
-      } else if (e.type == SDL_APP_DIDENTERFOREGROUND) {
-        if (g_bgPaused) {
-          g_bgPaused = false;
-          void* ctx = SDL_GL_GetCurrentContext();
-          if (ctx == g_glCtx) rlog("android: back in foreground while paused, GL context kept %p", ctx);
-          else rlog("android: back in foreground while paused, GL context %s (was %p, now %p)", ctx ? "changed" : "missing", g_glCtx, ctx);
-        }
+    int s = g_appState.load(std::memory_order_relaxed);
+    bool bg = s >= 0 && (s & 1) == 0, surf = (s & 2) != 0;
+    if (s != lastState) {
+      lastState = s;
+      rlog("android: paused: app %s%s (state %d)", bg ? "in background" : "visible", surf ? ", surface ready" : ", no surface yet", s);
+    }
+    if (bg && !g_ctxReleased) {
+      if (g_glCtx && SDL_GL_GetCurrentContext() == g_glCtx) SDL_GL_MakeCurrent(g_sdlWindow, nullptr);
+      g_ctxReleased = true;
+      rlog("android: app to background while paused (emu menu open): GL context released");
+    } else if (!bg && g_ctxReleased && surf) {  // visible again and Android has made a new surface: bind our context to it
+      if (bindContextAgain()) {
+        failLogged = false;
+        rlog("android: back in foreground while paused");
+      } else {
+        double t = now();
+        if (!failLogged || t - lastFailLog > 2.0) { lastFailLog = t; failLogged = true; rlog("android: GL context could not be bound yet: %s", SDL_GetError()); }
       }
     }
     if (!g_paused) break;
@@ -101,6 +124,7 @@ void host_frame(SDL_Window* w) {
   }
   double t = now();
   double dt = t - prev; prev = t;
+  if (g_ctxReleased) bindContextAgain();  // the pause ended before the surface was back
   if ((g_frames & 63) == 0) {  // SDL can only keep the context across a background pause; tell when it had to hand out a new one
     void* c = SDL_GL_GetCurrentContext();
     if (c && c != g_glCtx) { rlog("android: GL context changed after a background pause (was %p, now %p): the game's GL objects were lost", g_glCtx, c); g_glCtx = c; }
@@ -171,6 +195,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JN
   g_touchButtons = (u32)b; int a[6] = {lx, ly, rx, ry, lt, rt}; for (int i = 0; i < 6; i++) g_touchAxis[i] = a[i];
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }
 extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_Cheats_nativeGet(JNIEnv*, jclass, jint id) { return cheat_get(id); }
 // second screen
@@ -191,7 +216,7 @@ extern "C" JNIEXPORT jfloat JNICALL Java_com_amee_rf4s_GameActivity_nativeFps(JN
 extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) {
   g_startTime = now();
   std::string log = opt(c, v, "log");
-  if (!log.empty()) { std::string old = log + ".old"; rename(log.c_str(), old.c_str()); if (!freopen(log.c_str(), "w", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf4s", "no log file"); }
+  if (!log.empty()) { std::string old = log + ".old"; rename(log.c_str(), old.c_str()); if (!freopen(log.c_str(), "a", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf4s", "no log file"); }  // append: Java writes lines too, offsets must not clash
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }
   cfg.gameDir = opt(c, v, "game"); cfg.saveDir = opt(c, v, "save"); cfg.nintendoLayout = opt(c, v, "layout") == "nintendo"; cfg.trace = opt(c, v, "trace") == "1";
   g_es = true;

@@ -145,5 +145,5 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
     @Override public void onScreenMapEdit() { }
     @Override public void onChooseGameImage() { pickGameImage(); }
-    @Override public void onExportLog() { LogExport.pick(this); }
+    @Override public void onExportLog() { LogExport.exportNow(this); }
 }

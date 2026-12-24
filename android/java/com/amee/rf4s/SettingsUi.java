@@ -217,12 +217,12 @@ final class SettingsUi {
         // log
         col.addView(Ui.sectionLabel(a, L.t("Log", "Log")));
         col.addView(Ui.actionRow(a, L.t("Export log", "Ekspor log"),
-            L.t("Saves log.txt (performance, .sqsh image and error lines) to a file you pick",
-                "Menyimpan log.txt (performa, image .sqsh, dan baris error) ke file yang kamu pilih"),
+            L.t("Saves the log into Download/rf4s-log-<date>.txt and shows the full path",
+                "Menyimpan log ke Download/rf4s-log-<tanggal>.txt dan menampilkan alamat lengkapnya"),
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.5 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.5 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.6 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.6 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
