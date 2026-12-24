@@ -139,8 +139,9 @@ final class Saves {
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setPadding(0, Ui.dp(a, 14), 0, 0);
         btns.addView(Ui.rowButton(a, L.t("Cancel", "Batal"), false, v -> holder[0].dismiss()));
-        btns.addView(Ui.rowButton(a, L.t("Overwrite", "Timpa"), false, v -> { holder[0].dismiss(); doImport(a, tmp, slotFiles, hasSys, true, used, changed, restart); }));
-        btns.addView(Ui.rowButton(a, L.t("Empty slot", "Slot kosong"), true, v -> { holder[0].dismiss(); doImport(a, tmp, slotFiles, hasSys, false, used, changed, restart); }));
+        final boolean withSys = hasSys;
+        btns.addView(Ui.rowButton(a, L.t("Overwrite", "Timpa"), false, v -> { holder[0].dismiss(); doImport(a, tmp, slotFiles, withSys, true, used, changed, restart); }));
+        btns.addView(Ui.rowButton(a, L.t("Empty slot", "Slot kosong"), true, v -> { holder[0].dismiss(); doImport(a, tmp, slotFiles, withSys, false, used, changed, restart); }));
         Dialog d = Ui.sheet(a, L.t("Slot already used", "Slot sudah terisi"), content, btns, false);
         holder[0] = d;
         d.show();
