@@ -60,14 +60,51 @@ static long rssKb() {
 }
 static int cmpF(const void* a, const void* b) { float x = *(const float*)a, y = *(const float*)b; return x < y ? -1 : x > y ? 1 : 0; }
 static const int PERF_MAX = 600;
+extern void* g_glCtx;  // the GL context made for the game window (rt_gfx.cpp)
+static bool g_bgPaused;  // the app went to the background while the emulator's own menu held the game
+
+// The emulator's pause menu (and its settings screens) stop the game loop, so nothing else polls SDL. SDL's Android
+// event pump is what hands the GL context back when Android pauses the app (screen off) and makes it current again on
+// return. Leaving it idle across a pause + screen off left a black picture that needed a new start, so it is kept going
+// here: pumping, draining the app events (so SDL finishes its pause) and parking the thread while the app is away.
+static void pausePump() {
+  while (g_paused) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND) {
+        if (!g_bgPaused) { g_bgPaused = true; rlog("android: app to background while paused (emu menu open)"); }
+      } else if (e.type == SDL_APP_DIDENTERFOREGROUND) {
+        if (g_bgPaused) {
+          g_bgPaused = false;
+          void* ctx = SDL_GL_GetCurrentContext();
+          if (ctx == g_glCtx) rlog("android: back in foreground while paused, GL context kept %p", ctx);
+          else rlog("android: back in foreground while paused, GL context %s (was %p, now %p)", ctx ? "changed" : "missing", g_glCtx, ctx);
+        }
+      }
+    }
+    if (!g_paused) break;
+    usleep(10000);
+  }
+}
 void host_frame(SDL_Window* w) {
   comp_tick(g_frames); cheat_tick();
   static double t0 = now(), last = t0, prev = t0, logged = 0;
   static int n = 0;
   static float ms[PERF_MAX]; static int msi = 0; static long jank = 0;
-  while (g_paused) usleep(10000);  // launcher menu is open
+  if (g_paused) {  // launcher menu, full settings or an editor is open
+    double p0 = now();
+    pausePump();
+    if (now() - p0 > 1.0) {  // a real pause: start the frame statistics again, so the gap does not show up as a slow frame
+      double t = now();
+      last = t; prev = t; logged = t; n = 0; msi = 0; jank = 0; g_fps = 0;
+    }
+  }
   double t = now();
   double dt = t - prev; prev = t;
+  if ((g_frames & 63) == 0) {  // SDL can only keep the context across a background pause; tell when it had to hand out a new one
+    void* c = SDL_GL_GetCurrentContext();
+    if (c && c != g_glCtx) { rlog("android: GL context changed after a background pause (was %p, now %p): the game's GL objects were lost", g_glCtx, c); g_glCtx = c; }
+  }
   if (g_frames == 1) { int x, y; SDL_GL_GetDrawableSize(w, &x, &y); rlog("first frame, %dx%d", x, y); t0 = logged = t; dt = 0;
     rlog("perf: first frame after %.2fs, drawable %dx%d", t - g_startTime, x, y); }
   if (dt > 0 && dt < 5) {

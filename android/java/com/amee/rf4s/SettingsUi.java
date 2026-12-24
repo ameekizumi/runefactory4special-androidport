@@ -1,6 +1,7 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -91,15 +92,18 @@ final class SettingsUi {
         col.addView(Ui.sectionLabel(a, L.t("Game", "Permainan")));
         if (!inGame) {
             String e = GameFiles.problem(set.game());
+            boolean isImg = GameFiles.isImage(set.game());
             LinearLayout card = Ui.card(a);
-            card.addView(Ui.medium(a, (e == null ? "✔  " : "○  ") + (e == null ? L.t("Game folder loaded", "Folder game siap") : L.t("Game folder not found", "Folder game belum ditemukan")), 16, e == null ? Ui.OK : Ui.TEXT));
+            card.addView(Ui.medium(a, (e == null ? "✔  " : "○  ") + (e == null
+                ? (isImg ? L.t("Game file loaded", "File game siap") : L.t("Game folder loaded", "Folder game siap"))
+                : (isImg ? L.t("Game file not found", "File game belum ditemukan") : L.t("Game folder not found", "Folder game belum ditemukan"))), 16, e == null ? Ui.OK : Ui.TEXT));
             TextView det = Ui.text(a, e == null ? set.game() : e, 13, Ui.DIM);
             det.setPadding(0, Ui.dp(a, 6), 0, 0);
             det.setLineSpacing(0, 1.15f);
             card.addView(det);
             col.addView(card);
             Button start = Ui.button(a, L.t("Start game", "Mulai bermain"), true, v -> {
-                if (GameFiles.problem(set.game()) == null) host.onStartGame(); else chooseGame();
+                if (GameFiles.problem(set.game()) == null) host.onStartGame(); else chooseGameSource();
             });
             if (e != null) start.setAlpha(0.5f);
             col.addView(start);
@@ -113,13 +117,13 @@ final class SettingsUi {
             card.addView(det);
             col.addView(card);
         }
-        // the game source can be changed at any time; inside the game it asks to restart first
-        col.addView(Ui.actionRow(a, L.t("Choose the PC game folder", "Pilih folder game PC"),
-            set.game().isEmpty() ? L.t("Not chosen yet", "Belum dipilih") : set.game(),
-            v -> chooseGame()));
-        col.addView(Ui.actionRow(a, L.t("Choose a .sqsh game file", "Pilih file game .sqsh"),
-            GameFiles.isImage(set.game()) ? set.game() : L.t("Compressed game image, read without unpacking it", "Image game terkompresi, dibaca tanpa diekstrak"),
-            v -> chooseGameImage()));
+        // the game source can be changed at any time (one row: it asks whether a PC folder or a .sqsh image);
+        // inside the game it asks to restart first
+        boolean img = GameFiles.isImage(set.game());
+        col.addView(Ui.actionRow(a, L.t("Choose game file", "Pilih file game"),
+            set.game().isEmpty() ? L.t("Not chosen yet \u00b7 PC folder or .sqsh image", "Belum dipilih \u00b7 folder PC atau image .sqsh")
+                : (img ? L.t("Sqsh image: ", "Image sqsh: ") : L.t("Folder: ", "Folder: ")) + set.game(),
+            v -> chooseGameSource()));
         if (inGame) col.addView(Ui.note(a, L.t("Changing the game folder or file needs a new start of the game.",
             "Mengganti folder atau file game perlu memulai ulang game.")));
         col.addView(Ui.sectionLabel(a, L.t("Saves", "Save")));
@@ -218,16 +222,36 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.3 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.3 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.4 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.4 · Port Android Rune Factory 4 Special")));
         return scroll(col);
+    }
+
+    /** One row for the game source: asks whether it is the PC folder or a .sqsh image file, then opens that picker. */
+    private void chooseGameSource() {
+        if (GameFiles.askFiles(a)) return;
+        final boolean img = GameFiles.isImage(set.game());
+        LinearLayout content = Ui.column(a);
+        content.setPadding(0, Ui.dp(a, 6), 0, 0);
+        final Dialog[] holder = new Dialog[1];
+        content.addView(Ui.actionRow(a, L.t("PC game folder", "Folder game PC"),
+            (img || set.game().isEmpty() ? L.t("The folder with RF4S.exe from your Steam copy", "Folder berisi RF4S.exe dari salinan Steam kamu")
+                : L.t("Now in use: ", "Sedang dipakai: ") + set.game()),
+            v -> { holder[0].dismiss(); host.onChooseGame(); }));
+        content.addView(Ui.actionRow(a, L.t(".sqsh game file", "File game .sqsh"),
+            (img ? L.t("Now in use: ", "Sedang dipakai: ") + set.game()
+                : L.t("One compressed game image (zstd or gzip), read without unpacking", "Satu image game terkompresi (zstd atau gzip), dibaca tanpa diekstrak")),
+            v -> { holder[0].dismiss(); host.onChooseGameImage(); }));
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Ui.dp(a, 14), 0, 0);
+        buttons.addView(Ui.rowButton(a, L.t("Cancel", "Batal"), false, v -> holder[0].dismiss()));
+        Dialog d = Ui.sheet(a, L.t("Choose game file", "Pilih file game"), content, buttons, false);
+        holder[0] = d;
+        d.show();
     }
 
     private void chooseGameImage() {
         if (!GameFiles.askFiles(a)) host.onChooseGameImage();
-    }
-
-    private void chooseGame() {
-        if (!GameFiles.askFiles(a)) host.onChooseGame();
     }
     private void choiceControl(LinearLayout col, String title, String sub, String key, String[] vals, String[] names) {
         int start = Math.max(0, Arrays.asList(vals).indexOf(set.get(key, vals[0])));

@@ -100,7 +100,7 @@ The game files can live in one SquashFS image and be read block by block, withou
 mksquashfs "Rune Factory 4 Special" rf4s.sqsh -comp zstd -Xcompression-level 4 -b 128K -no-xattrs -no-exports
 ```
 
-(`gensquashfs -c zstd -X level=4 -b 131072 -D "Rune Factory 4 Special" rf4s.sqsh` from `squashfs-tools-ng` makes the same kind of image.) On the start screen tap **Choose a .sqsh game file** and pick the image. The Indonesian mod keeps working: its files are laid over the image from a small folder in app storage, so the image is never changed. The game writes saves and settings to the usual save folder.
+(`gensquashfs -c zstd -X level=4 -b 131072 -D "Rune Factory 4 Special" rf4s.sqsh` from `squashfs-tools-ng` makes the same kind of image.) On the start screen (or in the in-game settings) tap **Choose game file**, then **.sqsh game file** in the little pop-up, and pick the image. The Indonesian mod keeps working: its files are laid over the image from a small folder in app storage, so the image is never changed. The game writes saves and settings to the usual save folder.
 
 ### 3. Import your save (optional)
 

@@ -364,8 +364,21 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         sendTouch();
     }
     private void sendTouch() { nativeTouch(touch[0] | tabs, touch[1], touch[2], touch[3], touch[4], touch[5], touch[6]); }
-    @Override protected void onStart() { super.onStart(); started = true; showSecond(); ui.postDelayed(playTick, 1000); }
-    @Override protected void onStop() { started = false; tickPlay(); ui.removeCallbacks(playTick); showSecond(); super.onStop(); }
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        Perf.log(this, "perf: onStart" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : ""));
+        showSecond();
+        ui.postDelayed(playTick, 1000);
+    }
+    @Override protected void onStop() {
+        started = false;
+        tickPlay();
+        ui.removeCallbacks(playTick);
+        Perf.log(this, "perf: onStop" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : ""));
+        showSecond();
+        super.onStop();
+    }
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (LogExport.handleResult(this, req, res, d)) return;
