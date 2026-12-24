@@ -24,6 +24,7 @@ if(WIN32 AND EXISTS "${UC}/lib/unicorn.lib")
     ${ZSTD}/common/debug.c ${ZSTD}/common/entropy_common.c ${ZSTD}/common/error_private.c ${ZSTD}/common/fse_decompress.c ${ZSTD}/common/xxhash.c ${ZSTD}/common/zstd_common.c
     ${ZSTD}/decompress/huf_decompress.c ${ZSTD}/decompress/zstd_ddict.c ${ZSTD}/decompress/zstd_decompress.c ${ZSTD}/decompress/zstd_decompress_block.c)
   target_include_directories(rf4host PRIVATE "${UC}/include" "${SDL}/include" "${ZSTD}")
+  target_compile_definitions(rf4host PRIVATE ZSTD_DISABLE_ASM)
   target_link_libraries(rf4host PRIVATE Zydis "${UC}/lib/unicorn.lib" "${SDL}/lib/x64/SDL2.lib")
   target_link_options(rf4host PRIVATE /STACK:16777216 /DEBUG /MAP)
   target_compile_options(rf4host PRIVATE /Zi)
