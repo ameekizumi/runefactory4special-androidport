@@ -47,7 +47,7 @@ No second screen? The game plays normally on one screen.
 ## ✨ Features
 
 - Runs from your own Steam game folder, or from one compressed `.sqsh` image (SquashFS with zstd or gzip blocks) read directly without unpacking it
-- Import and export saves from the start screen or from the full settings screen: saves travel as a .zip with the slot file(s) (rf4_s00.sav, rf4_s01.sav, ...) and rf4_sys.sav; a used slot offers cancel / overwrite / next empty slot, and export writes one zip per slot into Download
+- Import and export saves from the start screen or from the full settings screen: saves travel as a .zip with the slot file(s) (rf4_s01.sav ... rf4_s20.sav) and the one rf4_sys.sav (which records the used slots and their names); a used slot offers cancel / overwrite / next empty slot, and export writes one zip with every slot and rf4_sys.sav into Download
 - Backup of the app settings (Export / Import app settings): control layout, control positions, screen boxes, theme, language and more, saved as a text file in Download
 - Xbox or Nintendo button layout, with matching button pictures in the game
 - Touch buttons that hide when a gamepad is connected, with adjustable opacity

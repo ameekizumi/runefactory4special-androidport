@@ -151,7 +151,7 @@ final class Saves {
     private static void doImport(Activity a, File tmp, List<String> slotFiles, boolean hasSys, boolean overwrite, List<Integer> usedBefore, Runnable changed, Runnable restart) {
         File dir = Settings.saveDir(a);
         List<Integer> used = new ArrayList<>(usedBefore);
-        List<Integer> written = new ArrayList<>();
+        List<int[]> renames = new ArrayList<>();  // {from slot, to slot}
         StringBuilder done = new StringBuilder();
         try {
             for (String n : slotFiles) {
@@ -171,7 +171,7 @@ final class Saves {
                 }
                 try (InputStream i = new FileInputStream(new File(tmp, n)); OutputStream o = new FileOutputStream(f)) { copy(i, o); }
                 used.add(to);
-                written.add(to);
+                if (to != k) renames.add(new int[]{k, to});
                 done.append("\n  ").append(target);
                 if (to != k) done.append(L.t("  (from slot ", "  (dari slot ") + k + ")");
             }
@@ -183,7 +183,7 @@ final class Saves {
             }
             try (InputStream i = new FileInputStream(new File(tmp, "rf4_sys.sav")); OutputStream o = new FileOutputStream(sysTo)) { copy(i, o); }
             done.append("\n  rf4_sys.sav");
-            patchSysSlots(sysTo, slots(a));  // the game's save menu shows exactly the slots in this bitmap
+            patchSysSlots(sysTo, slots(a), renames);  // the game's save menu shows exactly the slots in this bitmap
         } catch (IOException e) {
             GameFiles.say(a, L.t("Import failed: ", "Impor gagal: ") + e.getMessage());
             return;
@@ -212,12 +212,13 @@ final class Saves {
      * offset 4 (little endian). The game's save menu only shows slots whose bit is set, so a save copied to another
      * slot number (or a zip whose system file came from a folder with other slots) needs this.
      */
-    private static void patchSysSlots(File sys, List<Integer> present) {
+    private static void patchSysSlots(File sys, List<Integer> present, List<int[]> renames) {
         if (!sys.isFile()) return;
         try {
             byte[] b = Files.readAllBytes(sys.toPath());
             if (b.length < 16 || b[0] != 'R' || b[1] != 'F' || b[2] != '4' || b[3] != 'D') return;
             boolean changed = false;
+            int fixes = 0;  // CRC from offset 8 onward has to be rebuilt for any patch below
             for (int idx = 0; idx < MAX_SLOT; idx++) {  // slots 1..20 -> bits 0..19 of the first word
                 int off = 8 + (idx >> 5) * 4;
                 if (off + 4 > b.length) break;
@@ -229,6 +230,17 @@ final class Saves {
                 b[off] = (byte) nw; b[off + 1] = (byte) (nw >> 8); b[off + 2] = (byte) (nw >> 16); b[off + 3] = (byte) (nw >> 24);
                 changed = true;
             }
+            // The save menu shows each slot's name, farm name and costume from a metadata record in the system save:
+            // 0xA4 bytes per slot at 0x4F0 + (slot - 1) * 0xA4. A slot copied to another number takes the record of its
+            // original slot, so those details show at once instead of staying empty until the save is loaded.
+            for (int[] rn : renames) {
+                int from = rn[0] - 1, to = rn[1] - 1;
+                int ro = 0x4F0, rs = 0xA4;
+                if (from < 0 || from >= MAX_SLOT || to < 0 || to >= MAX_SLOT || from == to) continue;
+                if (ro + (Math.max(from, to) + 1) * rs > b.length) continue;
+                System.arraycopy(b, ro + from * rs, b, ro + to * rs, rs);
+                changed = true;
+            }
             if (!changed) return;
             java.util.zip.CRC32 crc = new java.util.zip.CRC32();
             crc.update(b, 8, b.length - 8);
@@ -236,7 +248,7 @@ final class Saves {
             b[4] = (byte) v; b[5] = (byte) (v >> 8); b[6] = (byte) (v >> 16); b[7] = (byte) (v >> 24);
             Files.write(sys.toPath(), b);
         } catch (Exception e) {
-            Log.w("rf4s", "could not update the slot bitmap of rf4_sys.sav: " + e);
+            Log.w("rf4s", "could not update rf4_sys.sav: " + e);
         }
     }
 
@@ -252,7 +264,7 @@ final class Saves {
         }
     }
 
-    /** One zip per save slot (that slot's file plus rf4_sys.sav) into the Download folder. */
+    /** One zip with every save slot file and the one system save (rf4_sys.sav, the slot registry) into Download. */
     static void exportNow(Activity a) {
         File dir = Settings.saveDir(a);
         List<Integer> sl = slots(a);
@@ -264,27 +276,16 @@ final class Saves {
         }
         File outDir = new File(Environment.getExternalStorageDirectory(), "Download");
         String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
-        StringBuilder names = new StringBuilder();
-        int n = 0;
-        try {
-            for (int k : sl) {
-                File slot = new File(dir, slotFile(k));
-                File zip = new File(outDir, "rf4s-save-s" + String.format(Locale.ROOT, "%02d", k) + "-" + ts + ".zip");
-                try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zip)))) {
-                    put(z, slot, slotFile(k));
-                    put(z, sys, "rf4_sys.sav");
-                }
-                n++;
-                if (names.length() > 0) names.append("\n");
-                names.append(zip.getName());
-            }
+        File zip = new File(outDir, "rf4s-saves-" + ts + ".zip");
+        try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zip)))) {
+            for (int k : sl) put(z, new File(dir, slotFile(k)), slotFile(k));
+            put(z, sys, "rf4_sys.sav");
         } catch (Exception e) {
             GameFiles.say(a, L.t("Export failed: ", "Ekspor gagal: ") + e.getMessage());
             return;
         }
-        GameFiles.say(a, L.t("Exported ", "Berhasil ekspor ") + n
-            + L.t(n == 1 ? " zip into Download (one per save slot, each with rf4_sys.sav):" : " zips into Download (one per save slot, each with rf4_sys.sav):",
-                " zip ke Download (satu per slot save, masing-masing dengan rf4_sys.sav):") + "\n" + names);
+        GameFiles.say(a, L.t("Exported " + sl.size() + (sl.size() == 1 ? " save slot" : " save slots") + " and rf4_sys.sav into one zip in Download:\n",
+            "Berhasil ekspor " + sl.size() + " slot save" + " dan rf4_sys.sav ke satu zip di Download:\n") + zip.getAbsolutePath());
     }
 
     private static void put(ZipOutputStream z, File f, String name) throws IOException {

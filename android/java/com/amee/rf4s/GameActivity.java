@@ -130,6 +130,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
 
     @Override protected void onCreate(Bundle b) {
+        CrashLog.install(this);
         set = new Settings(this);
         Ui.apply(set);
         L.apply(set);
@@ -503,12 +504,16 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
 
     @Override protected void onDestroy() {
-        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
-        ui.removeCallbacksAndMessages(null);
-        flushPlay();
-        KeepAliveService.stop(this);
-        ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
-        if (deckPanel != null && deckRunning) { deckPanel.stop(); deckRunning = false; }
+        try {
+            ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
+            ui.removeCallbacksAndMessages(null);
+            flushPlay();
+            KeepAliveService.stop(this);
+            ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+            if (deckPanel != null && deckRunning) { deckPanel.stop(); deckRunning = false; }
+        } catch (Throwable t) {
+            Perf.log(this, "perf: onDestroy: " + t);
+        }
         if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());  // the next start needs a fresh process
         super.onDestroy();
     }
@@ -605,8 +610,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onExportSaves() { Saves.exportNow(this); }
     /** Redraws the settings screen that is open over the game (after a mod was installed). */
     private void hostModsChanged() {
-        if (settingsOverlay != null) onRebuild();
-        else if (settingsUi != null) settingsUi.refresh();
+        if (settingsUi != null) settingsUi.refresh();  // keeps the scroll position at the mod list
+        else if (settingsOverlay != null) onRebuild();
     }
     @Override public void onMessage(String s) { }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
@@ -648,10 +653,14 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     /** Closes this game and starts a new one with the new settings. The start process launches it, so the app goes back into the game instead of the home screen. */
     private void restartGame() {
-        Intent i = new Intent(this, LauncherActivity.class);
-        i.putExtra(LauncherActivity.EXTRA_RESTART, true);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        startActivity(i);
+        try {
+            Intent i = new Intent(this, LauncherActivity.class);
+            i.putExtra(LauncherActivity.EXTRA_RESTART, true);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            startActivity(i);
+        } catch (Throwable t) {
+            Perf.log(this, "perf: restart failed: " + t);
+        }
         finish();  // onDestroy ends this game process so the next start is fresh
     }
 

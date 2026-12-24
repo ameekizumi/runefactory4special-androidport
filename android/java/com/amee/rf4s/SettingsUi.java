@@ -60,8 +60,14 @@ final class SettingsUi {
         show(PAGE_MAIN);
     }
     View root() { return root; }
-    /** Builds the open page again, for example after a setting or a file changed. */
-    void refresh() { show(page); }
+    private ScrollView curScroll;
+    private int keepScroll = -1;
+    /** Builds the open page again and keeps the scroll position, so a change in the list does not jump back to the top. */
+    void refresh() {
+        int y = curScroll != null ? curScroll.getScrollY() : 0;
+        keepScroll = Math.max(0, y);
+        show(page);
+    }
     /** Back button or Android Back: true when a page took it. */
     boolean onBack() {
         if (page == PAGE_CHEATS) { show(PAGE_MAIN); return true; }
@@ -71,7 +77,18 @@ final class SettingsUi {
     private void show(int p) {
         page = p;
         root.removeAllViews();
+        curScroll = null;
         root.addView(p == PAGE_MAIN ? mainPage() : cheatsPage(), new FrameLayout.LayoutParams(-1, -1));
+        final int y = keepScroll;
+        keepScroll = -1;
+        if (y > 0 && curScroll != null) {
+            final ScrollView sc = curScroll;
+            sc.post(() -> {
+                View kid = sc.getChildAt(0);
+                int max = kid == null ? 0 : Math.max(0, kid.getHeight() - sc.getHeight());
+                sc.scrollTo(0, Math.min(y, max));
+            });
+        }
     }
     private View scroll(View body) {
         ScrollView s = new ScrollView(a);
@@ -80,6 +97,7 @@ final class SettingsUi {
         int w = Math.min(Ui.dp(a, 680), a.getResources().getDisplayMetrics().widthPixels);
         f.addView(body, new FrameLayout.LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL));
         s.addView(f);
+        curScroll = s;
         return s;
     }
     private LinearLayout pageColumn() {
@@ -152,8 +170,8 @@ final class SettingsUi {
                 if (!GameFiles.hasFiles()) GameFiles.askFiles(a); else host.onImportSaves();
             }));
         col.addView(Ui.actionRow(a, L.t("Export saves to Download (.zip)", "Ekspor save ke Download (.zip)"),
-            L.t("One zip per save slot (slot file + rf4_sys.sav), so slots can be kept apart", 
-                "Satu zip per slot save (file slot + rf4_sys.sav), jadi tiap slot terpisah"),
+            L.t("One zip with every save slot and the one rf4_sys.sav (the slot registry)",
+                "Satu zip berisi semua slot save dan rf4_sys.sav (pencatat slot)"),
             v -> host.onExportSaves()));
 
         // controls
@@ -211,7 +229,7 @@ final class SettingsUi {
             LinearLayout pb = new LinearLayout(a);
             pb.setOrientation(LinearLayout.HORIZONTAL);
             pb.addView(Ui.rowButton(a, L.t("Restart game", "Mulai ulang game"), true, v -> host.onRestartGame()));
-            pb.addView(Ui.rowButton(a, L.t("Cancel changes", "Batalkan perubahan"), false, v -> { Mods.cancelPending(a); host.onRebuild(); }));
+            pb.addView(Ui.rowButton(a, L.t("Cancel changes", "Batalkan perubahan"), false, v -> { Mods.cancelPending(a); refresh(); }));
             pc.addView(pb);
             col.addView(pc);
         }
@@ -235,7 +253,7 @@ final class SettingsUi {
             sw[0].setOnCheckedChangeListener((b, checked) -> {
                 if (checked == m.enabled) return;
                 Mods.setEnabled(a, m.id, checked);
-                if (host.inGame()) host.onRebuild();  // the pending card above the list offers restart or cancel
+                refresh();  // keeps the scroll position; the pending card above the list offers restart or cancel
             });
             head.addView(sw[0]);
             card.addView(head);
@@ -280,7 +298,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.1 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.1 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.2 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.2 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
@@ -347,10 +365,10 @@ final class SettingsUi {
 
     /** Puts a mod first in the list so its files win over every mod below it. */
 
-    /** Moves a mod up (-1) or down (+1); the list is drawn again, in game the change waits for the restart card. */
+    /** Moves a mod up (-1) or down (+1); the list is drawn again in place, in game the change waits for the restart card. */
     private void moveMod(final Mods.Mod m, int delta) {
         Mods.move(a, m.id, delta);
-        host.onRebuild();
+        refresh();
     }
 
     private void askRemoveMod(final Mods.Mod m) {
@@ -361,7 +379,7 @@ final class SettingsUi {
                     : "File mod dihapus dari aplikasi. File game tidak disentuh."),
             L.t("Remove", "Hapus"), () -> {
                 Mods.remove(a, m.id, host.inGame());
-                host.onRebuild();
+                refresh();
             },
             L.t("Cancel", "Batal"), null);
     }

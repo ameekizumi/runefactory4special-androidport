@@ -21,6 +21,7 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     private SettingsUi ui;
 
     @Override protected void onCreate(Bundle b) {
+        CrashLog.install(this);
         super.onCreate(b);
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_RESTART, false)) { restartIntoGame(); return; }
         set = new Settings(this);
@@ -43,10 +44,16 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     /** A short black screen, then the game starts again with the new settings (new process, so nothing of the old game is left). */
     private void restartIntoGame() {
         ui = null;
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xff000000));
+        try {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xff000000));
+        } catch (Throwable t) { Perf.log(this, "perf: restart screen: " + t); }
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             if (isFinishing()) return;
-            startActivity(new Intent(this, GameActivity.class));
+            try {
+                startActivity(new Intent(this, GameActivity.class));
+            } catch (Throwable t) {
+                Perf.log(this, "perf: restart startActivity: " + t);
+            }
             finish();
         }, 200);
     }
