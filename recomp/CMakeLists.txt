@@ -19,8 +19,11 @@ set(UC "" CACHE PATH "the Python package folder of unicorn, for example venv/Lib
 set(SDL "${CMAKE_SOURCE_DIR}/../third_party/sdl2-pc/SDL2-2.32.10" CACHE PATH "")
 if(WIN32 AND EXISTS "${UC}/lib/unicorn.lib")
   set(RT ../runtime)
-  add_executable(rf4host recomp.cpp emit_int.cpp emit_vec.cpp ${RT}/rt_core.cpp ${RT}/rt_crt.cpp ${RT}/rt_win.cpp ${RT}/rt_gfx.cpp ${RT}/rt_es.cpp ${RT}/rt_pad.cpp ${RT}/rt_comp.cpp ${RT}/rt_video.cpp ${RT}/rt_cheat.cpp ${RT}/host_pc.cpp)
-  target_include_directories(rf4host PRIVATE "${UC}/include" "${SDL}/include")
+  set(ZSTD ../third_party/zstd)
+  add_executable(rf4host recomp.cpp emit_int.cpp emit_vec.cpp ${RT}/rt_core.cpp ${RT}/rt_crt.cpp ${RT}/rt_win.cpp ${RT}/rt_gfx.cpp ${RT}/rt_es.cpp ${RT}/rt_pad.cpp ${RT}/rt_comp.cpp ${RT}/rt_video.cpp ${RT}/rt_cheat.cpp ${RT}/sqfs.cpp ${RT}/vfs.cpp ${RT}/host_pc.cpp
+    ${ZSTD}/common/debug.c ${ZSTD}/common/entropy_common.c ${ZSTD}/common/error_private.c ${ZSTD}/common/fse_decompress.c ${ZSTD}/common/xxhash.c ${ZSTD}/common/zstd_common.c
+    ${ZSTD}/decompress/huf_decompress.c ${ZSTD}/decompress/zstd_ddict.c ${ZSTD}/decompress/zstd_decompress.c ${ZSTD}/decompress/zstd_decompress_block.c)
+  target_include_directories(rf4host PRIVATE "${UC}/include" "${SDL}/include" "${ZSTD}")
   target_link_libraries(rf4host PRIVATE Zydis "${UC}/lib/unicorn.lib" "${SDL}/lib/x64/SDL2.lib")
   target_link_options(rf4host PRIVATE /STACK:16777216 /DEBUG /MAP)
   target_compile_options(rf4host PRIVATE /Zi)

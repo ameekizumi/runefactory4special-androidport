@@ -11,6 +11,7 @@ import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
@@ -65,6 +66,18 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private final int[] touch = new int[7];  // what the on-screen buttons hold down
     private int tabs;  // what the second screen holds down
     private final Handler ui = new Handler(Looper.getMainLooper());
+    // ---- total play time: runs only while the game really plays; the emulator's own menus pause it as well
+    private long playBase;      // seconds already saved when this screen was opened
+    private long playSaved;     // seconds counted since then and written to the settings
+    private long playPendingMs; // counted milliseconds not yet made into a whole second
+    private boolean playCounting;
+    private long playSince;     // SystemClock.elapsedRealtime() when the current counting stretch began
+    private final Runnable playTick = new Runnable() {
+        @Override public void run() {
+            tickPlay();
+            ui.postDelayed(this, 1000);
+        }
+    };
     // ---- portrait mode and the mapped game picture
     private SecondScreen.Panel deckPanel;  // the second screen shown under the game in portrait mode
     private boolean deckRunning;
@@ -81,11 +94,15 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         File ext = getExternalFilesDir(null);
         // with the Indonesian mod on, the game reads a folder of links that adds the mod files under Bundle/00_mods
         long t0 = System.currentTimeMillis();
-        String gameDir = IdMod.gameDir(this, set.game(), set.modId());
+        boolean image = GameFiles.isImage(set.game());
+        String gameDir = image ? set.game() : IdMod.gameDir(this, set.game(), set.modId());
+        String overlay = image ? IdMod.imageOverlay(this, set.modId()) : "";
         long modMs = System.currentTimeMillis() - t0;
         if (modMs > 30) Perf.log(this, "perf: mod folder " + gameDir + " in " + modMs + " ms");
         Perf.log(this, "perf: start orient=" + set.orient() + " mod=" + set.modId() + " device=" + android.os.Build.MODEL);
+        Perf.log(this, "perf: game source " + (image ? "sqsh image " : "folder ") + gameDir + (overlay.isEmpty() ? "" : " overlay=" + overlay));
         List<String> a = new ArrayList<>(Arrays.asList("game=" + gameDir, "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
+        if (!overlay.isEmpty()) a.add("overlay=" + overlay);
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }
@@ -104,6 +121,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         super.onCreate(b);
         if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
         current = this;
+        playBase = set.playSeconds();
         applyOrientation();
         pad = new TouchPad(this, this, set);
         pad.setNintendo(set.layout().equals("nintendo"));
@@ -111,8 +129,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         addContentView(pad, new FrameLayout.LayoutParams(-1, -1));
         fps = Ui.text(this, "", 14, 0xffffffff);
         fps.setShadowLayer(4, 0, 0, 0xff000000); fps.setTypeface(Typeface.MONOSPACE);
-        fps.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), 0, 0);
-        addContentView(fps, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+        fps.setPadding(0, 0, 0, 0);
+        addContentView(fps, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));  // placed by applyLayout, away from the rounded corners
         connToast = Ui.text(this, "", 11, 0xfff2f5f3);
         connToast.setBackground(Ui.round(this, 0xcc000000, 8, 0x33ffffff));
         connToast.setPadding(Ui.dp(this, 8), Ui.dp(this, 5), Ui.dp(this, 8), Ui.dp(this, 5));
@@ -179,6 +197,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         }
         updateDeckView();
         positionConnToast();
+        positionFps();
         String sig = "layout orient=" + set.orient() + " screen=" + W + "x" + H + " game=" + gamePx + "," + gamePy + "," + gamePw + "," + gamePh + " deck=" + dw + "x" + dh;
         if (!sig.equals(lastLayoutLog)) { lastLayoutLog = sig; Perf.log(this, "perf: " + sig); }
     }
@@ -227,6 +246,64 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         int w = connToast.getMeasuredWidth(), h = connToast.getMeasuredHeight(), margin = Ui.dp(this, 8);
         connToast.setX(Math.max(0, gamePx + gamePw - w - margin));
         connToast.setY(Math.max(0, gamePy + gamePh - h - margin));
+    }
+    /** Frame rate text: inside the game picture, clear of the phone's rounded screen corners and cut-outs. */
+    private void positionFps() {
+        if (fps == null) return;
+        int corner = displayCornerPx();
+        int mx = Math.max(Ui.dp(this, 20), corner + Ui.dp(this, 4));
+        int my = Math.max(Ui.dp(this, 14), corner / 2 + Ui.dp(this, 4));
+        fps.setX(gamePx + mx);
+        fps.setY(gamePy + my);
+    }
+    /** Radius in pixels of the screen's rounded corners, or 0 when the device does not say (Android 12 and newer). */
+    private int displayCornerPx() {
+        if (android.os.Build.VERSION.SDK_INT < 31) return 0;
+        try {
+            android.view.WindowInsets wi = getWindowManager().getCurrentWindowMetrics().getWindowInsets();
+            int r = 0;
+            int[] pos = {android.view.RoundedCorner.POSITION_TOP_LEFT, android.view.RoundedCorner.POSITION_TOP_RIGHT,
+                android.view.RoundedCorner.POSITION_BOTTOM_LEFT, android.view.RoundedCorner.POSITION_BOTTOM_RIGHT};
+            for (int p : pos) {
+                android.view.RoundedCorner rc = wi.getRoundedCorner(p);
+                if (rc != null) r = Math.max(r, rc.getRadius());
+            }
+            return r;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+    // ---- total play time: only the time the game really runs; the pause menu, the settings and leaving the app stop it
+    private boolean playRunning() {
+        return started && menu == null && settingsOverlay == null && !editingLayout && !editingScreen;
+    }
+    /** Turns the counted milliseconds into whole seconds and stores them. flush also stores a remainder under 5 s. */
+    private void countPlay(long now, boolean flush) {
+        if (!playCounting) return;
+        long add = now - playSince;
+        playSince = now;
+        if (add <= 0 || add > 600000) return;
+        playPendingMs += add;
+        long secs = playPendingMs / 1000;
+        if (secs >= (flush ? 1 : 5)) {
+            playPendingMs -= secs * 1000;
+            playSaved += secs;
+            set.setPlaySeconds(playBase + playSaved);
+        }
+    }
+    private void tickPlay() {
+        long now = SystemClock.elapsedRealtime();
+        boolean run = playRunning();
+        if (run && !playCounting) { playCounting = true; playSince = now; }
+        else if (!run && playCounting) { countPlay(now, true); playCounting = false; }
+        else if (run) countPlay(now, false);
+    }
+    private void flushPlay() {
+        if (playCounting) { countPlay(SystemClock.elapsedRealtime(), true); playCounting = false; }
+    }
+    private long playSecondsNow() {
+        countPlay(SystemClock.elapsedRealtime(), false);
+        return playBase + playSaved + playPendingMs / 1000;
     }
     // ---- second screen
     /** Android may put its keyboard on the second display, below our picture, so that display is left free while a name is typed */
@@ -286,12 +363,17 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         sendTouch();
     }
     private void sendTouch() { nativeTouch(touch[0] | tabs, touch[1], touch[2], touch[3], touch[4], touch[5], touch[6]); }
-    @Override protected void onStart() { super.onStart(); started = true; showSecond(); }
-    @Override protected void onStop() { started = false; showSecond(); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); started = true; showSecond(); ui.postDelayed(playTick, 1000); }
+    @Override protected void onStop() { started = false; tickPlay(); ui.removeCallbacks(playTick); showSecond(); super.onStop(); }
+    @Override protected void onActivityResult(int req, int res, Intent d) {
+        super.onActivityResult(req, res, d);
+        LogExport.handleResult(this, req, res, d);
+    }
 
     @Override protected void onDestroy() {
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
         ui.removeCallbacksAndMessages(null);
+        flushPlay();
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
         if (deckPanel != null && deckRunning) { deckPanel.stop(); deckRunning = false; }
         if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());  // the next start needs a fresh process
@@ -392,6 +474,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (settingsOverlay != null) { closeFullSettings(); ui.post(this::openScreenMapEditor); }
         else if (menu != null) ui.post(this::openScreenMapEditor);
     }
+    @Override public void onChooseGameImage() { }
+    @Override public void onExportLog() { LogExport.pick(this); }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;
@@ -497,6 +581,9 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         int p = Ui.dp(this, 18);
         l.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 28));
         l.addView(Ui.heading(this, L.t("Game paused", "Game dijeda"), 22));
+        TextView playInfo = Ui.text(this, PlayTime.label(playSecondsNow()), 15, Ui.DIM);
+        playInfo.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 12));
+        l.addView(playInfo);
         View first = Ui.button(this, L.t("Resume", "Lanjutkan"), true, v -> closeMenu());
         l.addView(first);
         l.addView(Ui.sectionLabel(this, L.t("Controls", "Kontrol")));

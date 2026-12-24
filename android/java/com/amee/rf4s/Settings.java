@@ -185,4 +185,10 @@ final class Settings {
         d.mkdirs();
         return d;
     }
+
+    /** Total play time in seconds: only the time the game was really running, not the emulator menus. */
+    long playSeconds() {
+        try { return Math.max(0, Long.parseLong(get("playtime", "0").trim())); } catch (NumberFormatException e) { return 0; }
+    }
+    void setPlaySeconds(long s) { set("playtime", Long.toString(Math.max(0, s))); }
 }

@@ -14,6 +14,7 @@ import java.io.File;
  */
 public final class LauncherActivity extends Activity implements SettingsUi.Host {
     private static final int PICK_GAME = 1;
+    private static final int PICK_IMAGE = 5;
     /** Set when the running game asked for a restart: the fresh game is started from here, in its own new process. */
     static final String EXTRA_RESTART = "restart";
     private Settings set;
@@ -59,10 +60,26 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     private void pickGame() {
         if (!GameFiles.askFiles(this)) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_GAME);
     }
+    private void pickGameImage() {
+        if (!GameFiles.askFiles(this)) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_IMAGE);
+    }
 
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (Saves.handleResult(this, req, res, d, () -> { if (ui != null) ui.refresh(); })) return;
+        if (LogExport.handleResult(this, req, res, d)) return;
+        if (req == PICK_IMAGE && res == RESULT_OK && d != null && d.getData() != null) {
+            String path = GameFiles.realFile(d.getData());
+            if (path == null) {
+                GameFiles.say(this, L.t("This file is not on the device or its memory card.", "File ini tidak ada di perangkat atau kartu memori."));
+                return;
+            }
+            String e = GameFiles.problem(path);
+            if (e != null) { GameFiles.say(this, e); return; }
+            set.set("game", path);
+            if (ui != null) ui.refresh();
+            return;
+        }
         if (req != PICK_GAME || res != RESULT_OK || d == null || d.getData() == null) return;
         String path = GameFiles.realPath(d.getData());
         if (path == null) {
@@ -127,4 +144,6 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onMessage(String s) { GameFiles.say(this, s); }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
     @Override public void onScreenMapEdit() { }
+    @Override public void onChooseGameImage() { pickGameImage(); }
+    @Override public void onExportLog() { LogExport.pick(this); }
 }

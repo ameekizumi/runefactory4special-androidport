@@ -1,5 +1,6 @@
 // Visual C++ runtime functions the game imports.
 #include "rt.h"
+#include "vfs.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -206,17 +207,17 @@ void reg_crt() {
     for (size_t m = n - 1; m > 0; m--) { memcpy(t, b, w); memcpy(b, b + m * w, w); memcpy(b + m * w, t, w); sift(0, m); }
     gfree(t);
   });
-  // stdio
+  // stdio; all of these go through the virtual file layer, so the game can read its files from a .sqsh image
   DEF("__acrt_iob_func", [](u32 i) { return i == 0 ? stdin : i == 1 ? stdout : stderr; });
-  DEF("fopen", [](const char* p, const char* m) -> FILE* { std::string h = hostPath(p); FILE* f = fopen(h.c_str(), strchr(m, 'b') ? m : (std::string(m) + "b").c_str()); if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing"); return f; });
-  DEF("fclose", [](FILE* f) { return fclose(f); });
-  DEF("fread", [](void* b, size_t s, size_t n, FILE* f) { return fread(b, s, n, f); });
-  DEF("fwrite", [](const void* b, size_t s, size_t n, FILE* f) { return fwrite(b, s, n, f); });
-  DEF("fseek", [](FILE* f, int o, int w) -> int { return (int)fseeko(f, o, w); });
-  DEF("_fseeki64", [](FILE* f, i64 o, int w) -> int { return (int)fseeko(f, o, w); });
-  DEF("ftell", [](FILE* f) -> int { return (int)ftello(f); });
-  DEF("_ftelli64", [](FILE* f) -> i64 { return ftello(f); });
-  DEF("feof", [](FILE* f) { return feof(f); });
+  DEF("fopen", [](const char* p, const char* m) -> FILE* { std::string h = hostPath(p); FILE* f = vfs_open(h, strchr(m, 'b') ? m : (std::string(m) + "b").c_str()); if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing"); return f; });
+  DEF("fclose", [](FILE* f) { return vfs_close(f); });
+  DEF("fread", [](void* b, size_t s, size_t n, FILE* f) { return s ? vfs_read(b, s * n, f) / s : 0; });
+  DEF("fwrite", [](const void* b, size_t s, size_t n, FILE* f) { return s ? vfs_write(b, s * n, f) / s : 0; });
+  DEF("fseek", [](FILE* f, int o, int w) -> int { return vfs_seek(f, o, w) ? 0 : -1; });
+  DEF("_fseeki64", [](FILE* f, i64 o, int w) -> int { return vfs_seek(f, o, w) ? 0 : -1; });
+  DEF("ftell", [](FILE* f) -> int { return (int)vfs_tell(f); });
+  DEF("_ftelli64", [](FILE* f) -> i64 { return vfs_tell(f); });
+  DEF("feof", [](FILE* f) { return vfs_eof(f) ? 1 : 0; });
   DEF("_set_fmode", [](int) { return 0; });
   DEF("__p__commode", []() { static int* p = (int*)galloc(16); *p = 0; return p; });
   DEF("__stdio_common_vsprintf", [](u64 opt, char* b, size_t n, const char* f, u64, const u64* ap) -> int {
@@ -226,7 +227,7 @@ void reg_crt() {
     return (int)s.size();
   });
   DEF("__stdio_common_vsnprintf_s", [](u64, char* b, size_t n, size_t mx, const char* f, u64, const u64* ap) -> int { std::string s = fmtv(f, ap); size_t k = std::min({s.size(), n ? n - 1 : 0, mx}); if (b && n) { memcpy(b, s.data(), k); b[k] = 0; } return k < s.size() ? -1 : (int)k; });
-  DEF("__stdio_common_vfprintf", [](u64, FILE* o, const char* f, u64, const u64* ap) -> int { std::string s = fmtv(f, ap); if (o == stdout || o == stderr) { while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back(); rlog("game: %s", s.c_str()); } else fwrite(s.data(), 1, s.size(), o); return (int)s.size(); });
+  DEF("__stdio_common_vfprintf", [](u64, FILE* o, const char* f, u64, const u64* ap) -> int { std::string s = fmtv(f, ap); if (o == stdout || o == stderr) { while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back(); rlog("game: %s", s.c_str()); } else vfs_write(s.data(), s.size(), o); return (int)s.size(); });
   DEF("__stdio_common_vsscanf", [](u64, const char* b, size_t, const char* f, u64, const u64* ap) { return scanv(b, f, ap); });
   // start-up and shutdown
   DEF("_initterm_e", [](u64* a, u64* b) -> int { for (; a < b; a++) if (*a) { int r = (int)guest_call(*a); if (r) return r; } return 0; });

@@ -1,5 +1,6 @@
 // Android host: the translated ARM64 code runs directly on the processor.
 #include "rt.h"
+#include "vfs.h"
 #include <SDL.h>
 #include <android/log.h>
 #include <algorithm>
@@ -42,6 +43,7 @@ static float g_worstFrameMs = 0;
 void rt_exit(int c) {
   double el = now() - g_startTime;
   rlog("perf: summary frames=%ld time=%.1fs avg_fps=%.1f worst=%.1fms", g_totalFrames, el, el > 0 ? g_totalFrames / el : 0, g_worstFrameMs);
+  rlog("vfs: %s", vfs_summary().c_str());
   rlog("exit after %d frames", g_frames);
   _exit(c);
 }
@@ -91,8 +93,11 @@ void host_frame(SDL_Window* w) {
     }
     long an = 0; double aavg = 0, amax = 0; audio_perf_take(&an, &aavg, &amax);
     double avg = cnt ? sum / cnt : 0, span = t - logged;
-    rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)",
-         g_frames, span > 0 ? 1000.0 * cnt / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an);
+    VCounters vc = vfs_counters();
+    char extra[128] = "";
+    if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,err%llu", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, (unsigned long long)vc.errors);
+    rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
+         g_frames, span > 0 ? 1000.0 * cnt / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
     logged = t; msi = 0; jank = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
@@ -153,6 +158,11 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }
   cfg.gameDir = opt(c, v, "game"); cfg.saveDir = opt(c, v, "save"); cfg.nintendoLayout = opt(c, v, "layout") == "nintendo"; cfg.trace = opt(c, v, "trace") == "1";
   g_es = true;
+  // the game folder may also be a SquashFS image (.sqsh); loose overlay files (the mod) stay on top of it
+  {
+    std::string verr;
+    if (!vfs_init(cfg.gameDir, opt(c, v, "overlay"), verr)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", verr.c_str(), nullptr); return 1; }
+  }
   double t = now();
   std::string err;
   if (!g_rec.load({cfg.gameDir + "/RF4S.exe", cfg.gameDir + "/emotedriver.dll"}, err)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", err.c_str(), nullptr); return 1; }

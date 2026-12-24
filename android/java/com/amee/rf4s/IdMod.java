@@ -80,6 +80,25 @@ final class IdMod {
     }
 
     /**
+     * Loose files laid over a .sqsh game image: a folder holding only Bundle/00_mods, with the mod files linked into it.
+     * The image itself is never changed. Returns "" when the mod is off or the folder cannot be made.
+     */
+    static String imageOverlay(Context c, boolean modOn) {
+        File ov = new File(c.getFilesDir(), "mod_overlay");
+        deleteTree(ov);
+        if (!modOn) return "";
+        try {
+            File mods = new File(ov, "Bundle/00_mods");
+            if (!mods.mkdirs()) return "";
+            for (Map.Entry<String, String> e : modLinks(c).entrySet()) link(new File(e.getValue()), new File(mods, e.getKey()));
+            return ov.getAbsolutePath();
+        } catch (Exception e) {
+            Log.w(TAG, "mod overlay failed", e);
+            return "";
+        }
+    }
+
+    /**
      * A folder in app storage that links the chosen game folder and adds the mod files under Bundle/00_mods, the loose
      * folder that beats every packed bundle. Returns the original folder when the mod is off or cannot be laid out.
      */

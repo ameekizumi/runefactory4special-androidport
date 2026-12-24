@@ -14,6 +14,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test the SquashFS (.sqsh) reader
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq squashfs-tools zlib1g-dev
+          W="$GITHUB_WORKSPACE"
+          T=/tmp/sqtest
+          rm -rf "$T"; mkdir -p "$T/src/many" "$T/src/sub/deep"
+          (cd "$T/src" && printf 'hello world\n' > hello.txt && : > empty.bin && printf 'A' > one.bin \
+            && printf 'name with space\n' > "name with space.txt" \
+            && head -c 3000000 /dev/urandom > sub/deep/rand3m.bin \
+            && head -c 900000 /dev/zero > zeros.bin \
+            && head -c 131072 /dev/urandom > block.bin \
+            && head -c 131073 /dev/urandom > block_plus1.bin \
+            && for i in $(seq 1 300); do printf "file $i\n" > many/f$i.txt; done \
+            && head -c 2000 /dev/urandom > many/blob.bin)
+          Z="$W/third_party/zstd"
+          (cd "$T" && gcc -O2 -I "$Z" -c "$Z/common/debug.c" "$Z/common/entropy_common.c" "$Z/common/error_private.c" \
+            "$Z/common/fse_decompress.c" "$Z/common/xxhash.c" "$Z/common/zstd_common.c" \
+            "$Z/decompress/huf_decompress.c" "$Z/decompress/zstd_ddict.c" "$Z/decompress/zstd_decompress.c" "$Z/decompress/zstd_decompress_block.c" \
+            && g++ -O2 -std=c++20 -DSQFS_STANDALONE -I "$Z" -o "$T/sqfs_test" "$W/tests/sqfs_test.cpp" "$W/runtime/sqfs.cpp" "$T"/*.o -lz)
+          mksquashfs "$T/src" "$T/zstd.sqsh" -comp zstd -Xcompression-level 4 -b 131072 -no-xattrs -no-exports -quiet -processors 2
+          mksquashfs "$T/src" "$T/gzip.sqsh" -comp gzip -b 131072 -no-xattrs -no-exports -quiet -processors 2
+          mksquashfs "$T/src" "$T/zstd4k.sqsh" -comp zstd -b 4096 -no-xattrs -no-exports -quiet -processors 2
+          mksquashfs "$T/src" "$T/nofrag.sqsh" -comp zstd -b 131072 -no-fragments -no-xattrs -no-exports -quiet -processors 2
+          for f in zstd gzip zstd4k nofrag; do echo "== $f"; "$T/sqfs_test" "$T/$f.sqsh" "$T/src"; done
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

@@ -46,12 +46,14 @@ No second screen? The game plays normally on one screen.
 
 ## ✨ Features
 
-- Runs from your own Steam game folder
+- Runs from your own Steam game folder, or from one compressed `.sqsh` image (SquashFS with zstd or gzip blocks) read directly without unpacking it
 - Import and export saves as a zip
 - Xbox or Nintendo button layout, with matching button pictures in the game
 - Touch buttons that hide when a gamepad is connected, with adjustable opacity
 - Press Android **Back** while playing to open the port's settings
-- Optional frame rate display
+- Optional frame rate display, kept clear of the phone's rounded screen corners
+- Total play time in the pause menu (it only counts while the game really runs, not while the emulator's own menu is open)
+- **Export log** in the full settings screen for bug reports (performance, image and error lines)
 - Built-in cheats, all off by default, for every start or only while playing ([list](#-cheats))
 
 ## 🪄 Cheats
@@ -89,6 +91,16 @@ There are two ways to turn cheats on:
 2. Open the app and tap **Choose the PC game folder**.
 3. Allow file access when Android asks. The app reads the game straight from your folder.
 4. Tap **Choose the PC game folder** again if needed, and select the folder you copied. A checkmark shows **Game folder loaded**.
+
+#### Or use a `.sqsh` image instead of the folder
+
+The game files can live in one SquashFS image and be read block by block, without unpacking it. Only `zstd` and `gzip` blocks are supported (an `lz4`, `xz`, `lzo` or `lzma` image is refused with a message). For example on a phone with Termux and `squashfs-tools`:
+
+```
+mksquashfs "Rune Factory 4 Special" rf4s.sqsh -comp zstd -Xcompression-level 4 -b 128K -no-xattrs -no-exports
+```
+
+(`gensquashfs -c zstd -X level=4 -b 131072 -D "Rune Factory 4 Special" rf4s.sqsh` from `squashfs-tools-ng` makes the same kind of image.) On the start screen tap **Choose a .sqsh game file** and pick the image. The Indonesian mod keeps working: its files are laid over the image from a small folder in app storage, so the image is never changed. The game writes saves and settings to the usual save folder.
 
 ### 3. Import your save (optional)
 
@@ -146,7 +158,7 @@ The first build makes your own signing key, `android/debug.keystore`. Android do
 | `recomp/` | Reads the PC program and translates its x86-64 code to ARM64 |
 | `runtime/` | Stands in for Windows, Direct3D, sound, video and controllers |
 | `android/` | Launcher, settings, touch buttons, second screen and the build script |
-| `third_party/` | Zydis and bcdec |
+| `third_party/` | Zydis, bcdec and the zstd decoder (for the `.sqsh` image reader) |
 
 ## 🐞 Known limits
 

@@ -1,6 +1,7 @@
 // Data for the second screen: reads what the 3DS bottom screen showed out of the running game, and its pictures out of the
 // player's own game files. It only reads, except for the Escape button. Addresses are for the Steam build (found in RF4S.exe).
 #include "rt.h"
+#include "vfs.h"
 #include "../third_party/bcdec/bcdec.h"
 #include <algorithm>
 #include <atomic>
@@ -181,13 +182,10 @@ std::string comp_state() { std::lock_guard<std::mutex> l(g_m); return g_snap; }
 static u64 be(const u8* p, int n) { u64 v = 0; while (n--) v = v << 8 | *p++; return v; }
 struct Pack {
   FILE* f = nullptr; std::map<std::string, std::pair<u64, u64>> d;
+  ~Pack() { if (f) vfs_close(f); }
   bool rd(u64 o, void* p, size_t n) {
-#ifdef _WIN32
-    if (_fseeki64(f, (i64)o, SEEK_SET)) return false;
-#else
-    if (fseeko(f, (off_t)o, SEEK_SET)) return false;
-#endif
-    return fread(p, 1, n, f) == n;
+    if (!vfs_seek(f, (i64)o, SEEK_SET)) return false;
+    return vfs_read(p, n, f) == n;
   }
   bool head(u64 o, int& t, u64& n, u64& at) {
     u8 b[10]; if (!rd(o, b, 10)) return false;
@@ -196,12 +194,8 @@ struct Pack {
     return true;
   }
   bool open(const std::string& path) {
-    f = fopen(path.c_str(), "rb"); if (!f) return false;
-#ifdef _WIN32
-    _fseeki64(f, 0, SEEK_END); u64 end = _ftelli64(f);
-#else
-    fseeko(f, 0, SEEK_END); u64 end = ftello(f);
-#endif
+    f = vfs_open(path, "rb"); if (!f) return false;
+    vfs_seek(f, 0, SEEK_END); u64 end = (u64)vfs_tell(f);
     u8 t[26]; if (!rd(end - 26, t, 26)) return false;
     int os = t[0], rs = t[1]; u64 cnt = be(t + 2, 8), tab = be(t + 18, 8);
     if (os < 1 || os > 8 || rs < 1 || rs > 8 || cnt > 10000000) return false;

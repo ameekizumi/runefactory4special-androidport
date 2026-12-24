@@ -8,23 +8,61 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Locale;
 
-/** Finding the game folder and checking that it is complete. */
+/** Finding the game folder (or .sqsh image) and checking that it is complete. */
 final class GameFiles {
     private GameFiles() { }
 
     static boolean hasFiles() { return Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager(); }
 
-    /** null when the folder is usable, otherwise what is wrong with it. */
+    /** The chosen game source is a SquashFS image (.sqsh) instead of a folder. */
+    static boolean isImage(String dir) {
+        if (dir == null || dir.isEmpty()) return false;
+        File f = new File(dir);
+        if (f.isDirectory()) return false;
+        return f.isFile() || dir.toLowerCase(Locale.ROOT).endsWith(".sqsh");
+    }
+
+    /** null when the folder or image is usable, otherwise what is wrong with it. */
     static String problem(String dir) {
         if (dir == null || dir.isEmpty())
-            return L.t("Choose the folder with RF4S.exe from your Steam copy of the game.", "Pilih folder yang berisi RF4S.exe dari salinan game Steam kamu.");
+            return L.t("Choose the folder with RF4S.exe (or a .sqsh game file) from your own copy of the game.", "Pilih folder yang berisi RF4S.exe (atau file game .sqsh) dari salinan game kamu sendiri.");
         if (!hasFiles())
             return L.t("Allow access to files so the game can read its folder.", "Izinkan akses file supaya game bisa membaca foldernya.");
+        if (isImage(dir)) return imageProblem(dir);
         for (String n : new String[]{"RF4S.exe", "emotedriver.dll", "Bundle/bundleMain.mbundle", "Bundle/bundleMuteki.mbundle"})
             if (!new File(dir, n).isFile())
                 return L.t(n + " is missing in ", n + " tidak ada di ") + dir + ".";
+        return null;
+    }
+
+    /** Reads the SquashFS super block of a .sqsh image: magic, compression type and block size. Null when it is fine. */
+    private static String imageProblem(String dir) {
+        File f = new File(dir);
+        if (!f.isFile())
+            return L.t("The .sqsh game file was not found: ", "File game .sqsh tidak ditemukan: ") + dir;
+        byte[] h = new byte[24];
+        long size = f.length();
+        try (InputStream i = new FileInputStream(f)) {
+            int n = 0;
+            while (n < h.length) { int r = i.read(h, n, h.length - n); if (r < 0) break; n += r; }
+            if (n < 4 || h[0] != 'h' || h[1] != 's' || h[2] != 'q' || h[3] != 's')
+                return L.t("This is not a SquashFS image (the file must start with hsqs): ", "Ini bukan image SquashFS (file harus diawali hsqs): ") + dir;
+            if (n < 24) return L.t("The .sqsh file is too short to be a game image: ", "File .sqsh terlalu pendek untuk menjadi image game: ") + dir;
+        } catch (IOException e) {
+            return L.t("The .sqsh file cannot be read: ", "File .sqsh tidak bisa dibaca: ") + e.getMessage();
+        }
+        int comp = (h[20] & 0xff) | ((h[21] & 0xff) << 8);
+        String cname = comp == 6 ? "zstd" : comp == 1 ? "gzip" : comp == 2 ? "lzma" : comp == 3 ? "lzo" : comp == 4 ? "xz" : comp == 5 ? "lz4" : "?";
+        if (comp != 6 && comp != 1)
+            return L.t("The image is compressed with " + cname + "; make it again with 'zstd' (or 'gzip') so the game can read it. ",
+                "Image ini dikompresi dengan " + cname + "; buat ulang dengan 'zstd' (atau 'gzip') supaya game bisa membacanya. ") + dir;
+        if (size < 4096)
+            return L.t("The .sqsh file looks empty: ", "File .sqsh terlihat kosong: ") + dir;
         return null;
     }
 
@@ -62,9 +100,19 @@ final class GameFiles {
 
     static String realPath(Uri tree) {
         if (!"com.android.externalstorage.documents".equals(tree.getAuthority())) return null;
-        String[] id = DocumentsContract.getTreeDocumentId(tree).split(":", 2);
+        return docPath(DocumentsContract.getTreeDocumentId(tree));
+    }
+
+    /** Real path of a single file picked with ACTION_OPEN_DOCUMENT (the same storage provider as folders). */
+    static String realFile(Uri doc) {
+        if (!"com.android.externalstorage.documents".equals(doc.getAuthority())) return null;
+        return docPath(DocumentsContract.getDocumentId(doc));
+    }
+
+    private static String docPath(String id) {
+        String[] p = id.split(":", 2);
         String home = Environment.getExternalStorageDirectory().getPath();
-        String base = id[0].equals("primary") ? home : id[0].equals("home") ? home + "/Documents" : "/storage/" + id[0];
-        return id.length > 1 && !id[1].isEmpty() ? base + "/" + id[1] : base;
+        String base = p[0].equals("primary") ? home : p[0].equals("home") ? home + "/Documents" : "/storage/" + p[0];
+        return p.length > 1 && !p[1].isEmpty() ? base + "/" + p[1] : base;
     }
 }

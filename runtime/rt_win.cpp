@@ -1,5 +1,6 @@
 // Windows system functions, file paths and the (absent) Steam client.
 #include "rt.h"
+#include "vfs.h"
 #include <atomic>
 #include <atomic>
 #include <chrono>
@@ -42,27 +43,23 @@ std::string hostPath(const char* w) {
   bool game = !parts.empty() && lower(parts[0]) == "game", user = !parts.empty() && lower(parts[0]) == "user";
   std::string root = game ? cfg.gameDir : cfg.saveDir;
   for (size_t k = (game || user) ? 1 : 0; k < parts.size(); k++) norm += "/" + parts[k];
-  return resolve(fs::path(root + norm)).string();
+  std::string full = root + norm;
+  if (game && vfs_game_is_image()) return full;  // the image looks its own entries up (without caring about case)
+  return resolve(fs::path(full)).string();
 }
 static u32 g_err() { return *(u32*)(self()->teb + 0x68); }
 static void setErr(u32 e) { *(u32*)(self()->teb + 0x68) = e; }
-static u64 fileTime(const fs::path& p) {
-  std::error_code ec;
-  auto t = fs::last_write_time(p, ec);
-  if (ec) return 0;
-  auto d = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - t).count();
-  return ((u64)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() - d + 11644473600ull) * 10000000ull;
-}
-static u32 attrs(const fs::path& p) {
-  std::error_code ec;
-  auto s = fs::status(p, ec);
-  if (ec || !fs::exists(s)) { setErr(2); return ~0u; }
-  return fs::is_directory(s) ? 0x10 : 0x80;
+static u64 fileTimeFromUnix(u32 sec) { return ((u64)sec + 11644473600ull) * 10000000ull; }
+static u32 attrs(const std::string& p) {
+  VStat s;
+  if (!vfs_stat(p, s)) { setErr(2); return ~0u; }
+  return s.isDir ? 0x10 : 0x80;
 }
 #pragma pack(push, 4)
 struct FindData { u32 attr; u64 c, a, w; u32 hi, lo, r0, r1; char name[260], alt[14]; };
 #pragma pack(pop)
-struct Finder { std::vector<fs::path> v; size_t i = 0; };
+struct FinderItem { std::string name; bool dir; u64 size; u32 mtime; };
+struct Finder { std::vector<FinderItem> v; size_t i = 0; };
 static bool wild(const char* p, const char* s) {
   if (!*p) return !*s;
   if (*p == '*') return wild(p + 1, s) || (*s && wild(p, s + 1));
@@ -70,15 +67,12 @@ static bool wild(const char* p, const char* s) {
 }
 static int nextFile(Finder* f, FindData* d) {
   if (f->i >= f->v.size()) { setErr(18); return 0; }
-  auto& p = f->v[f->i++];
-  std::error_code ec;
+  auto& e = f->v[f->i++];
   memset(d, 0, sizeof *d);
-  bool dir = fs::is_directory(p, ec);
-  d->attr = dir ? 0x10 : 0x80;
-  u64 n = dir ? 0 : fs::file_size(p, ec);
-  d->hi = (u32)(n >> 32); d->lo = (u32)n;
-  d->c = d->a = d->w = fileTime(p);
-  strncpy(d->name, p.filename().string().c_str(), 259);
+  d->attr = e.dir ? 0x10 : 0x80;
+  d->hi = (u32)(e.size >> 32); d->lo = (u32)e.size;
+  d->c = d->a = d->w = fileTimeFromUnix(e.mtime);
+  strncpy(d->name, e.name.c_str(), 259);
   return 1;
 }
 struct Event { std::mutex m; std::condition_variable c; bool set, manual; };
@@ -97,12 +91,11 @@ void reg_win() {
   DEF("CreateDirectoryA", [](const char* p, u64) { std::error_code ec; if (fs::create_directory(hostPath(p), ec)) return 1; setErr(ec ? 3 : 183); return 0; });
   DEF("GetFileAttributesA", [](const char* p) { return attrs(hostPath(p)); });
   DEF("GetFileAttributesExA", [](const char* p, int, u32* o) {
-    fs::path h = hostPath(p);
-    u32 a = attrs(h);
-    if (a == ~0u) return 0;
-    std::error_code ec;
-    u64 t = fileTime(h), n = a & 0x10 ? 0 : fs::file_size(h, ec);
-    o[0] = a;
+    std::string h = hostPath(p);
+    VStat s;
+    if (!vfs_stat(h, s)) { setErr(2); return 0; }
+    u64 t = fileTimeFromUnix(s.mtime), n = s.isDir ? 0 : s.size;
+    o[0] = s.isDir ? 0x10 : 0x80;
     for (int i = 0; i < 3; i++) memcpy(o + 1 + 2 * i, &t, 8);
     o[7] = (u32)(n >> 32); o[8] = (u32)n;
     return 1;
@@ -115,8 +108,9 @@ void reg_win() {
     std::string dir = k == std::string::npos ? "" : s.substr(0, k + 1), pat = k == std::string::npos ? s : s.substr(k + 1);
     if (pat == "*.*") pat = "*";
     Finder* f = new Finder;
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(hostPath(dir.c_str()), ec)) if (wild(pat.c_str(), e.path().filename().string().c_str())) f->v.push_back(e.path());
+    std::vector<VDirEntry> ents;
+    std::string hd = hostPath(dir.c_str());
+    if (vfs_listdir(hd, ents)) for (auto& e : ents) if (wild(pat.c_str(), e.name.c_str())) f->v.push_back({e.name, e.isDir, e.size, e.mtime});
     if (!nextFile(f, d)) { delete f; setErr(2); return -1; }
     return (i64)f;
   });

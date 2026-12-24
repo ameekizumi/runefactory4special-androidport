@@ -1,6 +1,7 @@
 // PE loading, code discovery, flag analysis and whole-program emission.
 #include "recomp.h"
 #include "emit.h"
+#include "../runtime/vfs.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -36,12 +37,15 @@ bool Recomp::load(const std::vector<std::string>& paths, std::string& err) {
   std::map<std::string, int> impIdx;
   std::vector<std::vector<uint8_t>> files;
   for (auto& p : paths) {
-    FILE* f = fopen(p.c_str(), "rb");
+    FILE* f = vfs_open(p, "rb");
     if (!f) { err = "cannot open " + p; return false; }
     std::vector<uint8_t> d;
-    fseek(f, 0, SEEK_END); d.resize(ftell(f)); fseek(f, 0, SEEK_SET);
-    size_t got = fread(d.data(), 1, d.size(), f);
-    fclose(f);
+    vfs_seek(f, 0, SEEK_END);
+    int64_t end = vfs_tell(f);
+    vfs_seek(f, 0, SEEK_SET);
+    if (end > 0 && end < (int64_t)1 << 31) d.resize((size_t)end);
+    size_t got = d.empty() ? 0 : vfs_read(d.data(), d.size(), f);
+    vfs_close(f);
     if (got != d.size() || d.size() < 0x400 || d[0] != 'M' || d[1] != 'Z') { err = "not a PE file: " + p; return false; }
     u32 pe = rdv<u32>(d, 0x3c);
     if (rdv<u32>(d, pe) != 0x4550 || rdv<u16>(d, pe + 4) != 0x8664) { err = "not an x64 PE: " + p; return false; }

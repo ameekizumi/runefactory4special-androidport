@@ -31,6 +31,10 @@ final class SettingsUi {
         void onMessage(String s);
         void onExportGameTexts();
         void onScreenMapEdit();
+        /** choose a .sqsh game image instead of a game folder */
+        void onChooseGameImage();
+        /** save the game log to a file the player picks */
+        void onExportLog();
     }
 
     private static final int PAGE_MAIN = 0, PAGE_CHEATS = 1;
@@ -102,11 +106,14 @@ final class SettingsUi {
             col.addView(Ui.actionRow(a, L.t("Choose the PC game folder", "Pilih folder game PC"),
                 set.game().isEmpty() ? L.t("Not chosen yet", "Belum dipilih") : set.game(),
                 v -> chooseGame()));
+            col.addView(Ui.actionRow(a, L.t("Choose a .sqsh game file", "Pilih file game .sqsh"),
+                GameFiles.isImage(set.game()) ? set.game() : L.t("Compressed game image, read without unpacking it", "Image game terkompresi, dibaca tanpa diekstrak"),
+                v -> chooseGameImage()));
         } else {
             LinearLayout card = Ui.card(a);
             card.addView(Ui.medium(a, "✔  " + L.t("Game running", "Game sedang berjalan"), 16, Ui.OK));
             TextView det = Ui.text(a, L.t("The game stays paused under this screen. Settings that need a restart ask first.",
-                "Game tetap dijeda di balik layar ini. Pengaturan yang butuh restart akan bertanya dulu."), 13, Ui.DIM);
+                "Game tetap dijeda di balik layar ini. Pengaturan yang butuh restart akan bertanya dulu.") + "\n" + PlayTime.label(set.playSeconds()), 13, Ui.DIM);
             det.setPadding(0, Ui.dp(a, 6), 0, 0);
             det.setLineSpacing(0, 1.15f);
             card.addView(det);
@@ -200,8 +207,20 @@ final class SettingsUi {
             L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
             v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
-        col.addView(Ui.note(a, L.t("Game version 0.9.2 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.2 · Port Android Rune Factory 4 Special")));
+        // log
+        col.addView(Ui.sectionLabel(a, L.t("Log", "Log")));
+        col.addView(Ui.actionRow(a, L.t("Export log", "Ekspor log"),
+            L.t("Saves log.txt (performance, .sqsh image and error lines) to a file you pick",
+                "Menyimpan log.txt (performa, image .sqsh, dan baris error) ke file yang kamu pilih"),
+            v -> host.onExportLog()));
+        col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
+            "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.3 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.3 · Port Android Rune Factory 4 Special")));
         return scroll(col);
+    }
+
+    private void chooseGameImage() {
+        if (!GameFiles.askFiles(a)) host.onChooseGameImage();
     }
 
     private void chooseGame() {
