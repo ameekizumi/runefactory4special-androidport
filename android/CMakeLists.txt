@@ -19,4 +19,5 @@ add_library(main SHARED ${P}/recomp/recomp.cpp ${P}/recomp/emit_int.cpp ${P}/rec
 target_compile_options(main PRIVATE -O3 -g -fno-strict-aliasing)
 target_compile_definitions(main PRIVATE ZSTD_DISABLE_ASM)  # the x86_64 asm loops of zstd are not part of the sources we ship
 target_include_directories(main PRIVATE ${ZSTD})
-target_link_libraries(main PRIVATE Zydis SDL2 log android mediandk z)target_link_options(main PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(main PRIVATE Zydis SDL2 log android mediandk z)
+target_link_options(main PRIVATE -Wl,-z,max-page-size=16384)
