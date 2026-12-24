@@ -7,6 +7,8 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.OpenableColumns;
+import android.util.Log;
+import java.nio.file.Files;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -38,7 +40,7 @@ final class Saves {
     static final int REQ_IMPORT = 2;
     private static final String SAVE_NAME = "(?i)rf4_(s\\d\\d|sys)\\.sav";
     private static final long MAX_ONE = 64L << 20;
-    private static final int MAX_SLOT = 99;
+    private static final int MAX_SLOT = 20;  // the game has 20 save slots: rf4_s01.sav ... rf4_s20.sav
 
     private Saves() { }
 
@@ -56,6 +58,7 @@ final class Saves {
             String digits = n.substring(5, 7);
             if (!digits.matches("\\d\\d")) continue;
             int k = Integer.parseInt(digits);
+            if (k < 1 || k > MAX_SLOT) continue;
             if (!out.contains(k)) out.add(k);
         }
         Collections.sort(out);
@@ -64,7 +67,7 @@ final class Saves {
     static String slotFile(int n) { return String.format(Locale.ROOT, "rf4_s%02d.sav", n); }
     private static int slotOf(String name) { return Integer.parseInt(name.substring(5, 7)); }
 
-    /** "Saves loaded: 2 slots (1, 3)" … for the save row of the settings. */
+    /** "Saves loaded: 2 slots stored" … for the save row of the settings. */
     static String status(Activity a) {
         List<Integer> s = slots(a);
         if (s.isEmpty()) {
@@ -72,10 +75,8 @@ final class Saves {
             return sys.isFile() && sys.length() > 0 ? L.t("No saved games yet (only game settings)", "Belum ada save (baru pengaturan game)")
                 : L.t("No saves yet", "Belum ada save");
         }
-        StringBuilder b = new StringBuilder();
-        for (int k : s) { if (b.length() > 0) b.append(", "); b.append(k); }
-        return L.t("Saves loaded: " + s.size() + (s.size() == 1 ? " slot" : " slots") + " (" + b + ")",
-            "Save dimuat: " + s.size() + " slot (" + b + ")");
+        return L.t("Saves loaded: " + s.size() + (s.size() == 1 ? " slot stored" : " slots stored"),
+            "Save dimuat: " + s.size() + " slot tersimpan");
     }
 
     static boolean handleResult(Activity a, int req, int res, Intent d, Runnable changed) {
@@ -150,6 +151,7 @@ final class Saves {
     private static void doImport(Activity a, File tmp, List<String> slotFiles, boolean hasSys, boolean overwrite, List<Integer> usedBefore, Runnable changed, Runnable restart) {
         File dir = Settings.saveDir(a);
         List<Integer> used = new ArrayList<>(usedBefore);
+        List<Integer> written = new ArrayList<>();
         StringBuilder done = new StringBuilder();
         try {
             for (String n : slotFiles) {
@@ -159,6 +161,7 @@ final class Saves {
                     to = nextFree(used, k);
                     if (to < 0) throw new IOException(L.t("no empty save slot is left", "tidak ada slot save kosong lagi"));
                 }
+                if (to < 1 || to > MAX_SLOT) throw new IOException(L.t("slot " + to + " does not exist in the game", "slot " + to + " tidak ada di game"));
                 String target = slotFile(to);
                 File f = new File(dir, target);
                 if (f.exists()) {
@@ -168,6 +171,7 @@ final class Saves {
                 }
                 try (InputStream i = new FileInputStream(new File(tmp, n)); OutputStream o = new FileOutputStream(f)) { copy(i, o); }
                 used.add(to);
+                written.add(to);
                 done.append("\n  ").append(target);
                 if (to != k) done.append(L.t("  (from slot ", "  (dari slot ") + k + ")");
             }
@@ -179,6 +183,7 @@ final class Saves {
             }
             try (InputStream i = new FileInputStream(new File(tmp, "rf4_sys.sav")); OutputStream o = new FileOutputStream(sysTo)) { copy(i, o); }
             done.append("\n  rf4_sys.sav");
+            patchSysSlots(sysTo, slots(a));  // the game's save menu shows exactly the slots in this bitmap
         } catch (IOException e) {
             GameFiles.say(a, L.t("Import failed: ", "Impor gagal: ") + e.getMessage());
             return;
@@ -194,11 +199,45 @@ final class Saves {
         }
     }
 
-    /** Next slot number at or after from+1 that is not used (wraps around once). */
+    /** Next slot number after from that is not used: 1..20, wrapping once. */
     private static int nextFree(List<Integer> used, int from) {
         for (int k = from + 1; k <= MAX_SLOT; k++) if (!used.contains(k)) return k;
-        for (int k = 0; k <= MAX_SLOT; k++) if (!used.contains(k)) return k;
+        for (int k = 1; k < from; k++) if (!used.contains(k)) return k;
         return -1;
+    }
+
+    /**
+     * Makes the slot bitmap of rf4_sys.sav say exactly which slot files are in the save folder. rf4_sys.sav holds a
+     * 64-bit slot bitmap at offset 8 (bit = slot - 1, two 32-bit words) and a CRC32 (IEEE) of the bytes from offset 8 at
+     * offset 4 (little endian). The game's save menu only shows slots whose bit is set, so a save copied to another
+     * slot number (or a zip whose system file came from a folder with other slots) needs this.
+     */
+    private static void patchSysSlots(File sys, List<Integer> present) {
+        if (!sys.isFile()) return;
+        try {
+            byte[] b = Files.readAllBytes(sys.toPath());
+            if (b.length < 16 || b[0] != 'R' || b[1] != 'F' || b[2] != '4' || b[3] != 'D') return;
+            boolean changed = false;
+            for (int idx = 0; idx < MAX_SLOT; idx++) {  // slots 1..20 -> bits 0..19 of the first word
+                int off = 8 + (idx >> 5) * 4;
+                if (off + 4 > b.length) break;
+                int w = (b[off] & 255) | (b[off + 1] & 255) << 8 | (b[off + 2] & 255) << 16 | (b[off + 3] & 255) << 24;
+                int m = 1 << (idx & 31);
+                boolean want = present.contains(idx + 1);
+                int nw = want ? (w | m) : (w & ~m);
+                if (nw == w) continue;
+                b[off] = (byte) nw; b[off + 1] = (byte) (nw >> 8); b[off + 2] = (byte) (nw >> 16); b[off + 3] = (byte) (nw >> 24);
+                changed = true;
+            }
+            if (!changed) return;
+            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+            crc.update(b, 8, b.length - 8);
+            long v = crc.getValue();
+            b[4] = (byte) v; b[5] = (byte) (v >> 8); b[6] = (byte) (v >> 16); b[7] = (byte) (v >> 24);
+            Files.write(sys.toPath(), b);
+        } catch (Exception e) {
+            Log.w("rf4s", "could not update the slot bitmap of rf4_sys.sav: " + e);
+        }
     }
 
     private static void saveTo(InputStream i, File to) throws IOException {

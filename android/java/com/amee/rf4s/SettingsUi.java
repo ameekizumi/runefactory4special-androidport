@@ -241,9 +241,12 @@ final class SettingsUi {
             card.addView(head);
             LinearLayout btns = new LinearLayout(a);
             btns.setOrientation(LinearLayout.HORIZONTAL);
-            btns.addView(Ui.rowButton(a, L.t("Remove", "Hapus"), false, v -> askRemoveMod(m)));
-            if (pos < count - 1) btns.addView(Ui.rowButton(a, "▼", false, v -> moveMod(m, 1)));
-            if (pos > 0) btns.addView(Ui.rowButton(a, "▲", false, v -> moveMod(m, -1)));
+            // widths: the row is split in 3 parts: Remove takes 2 parts; the move area takes 1 part (shared by 1 or 2 arrows)
+            int arrows = (pos < count - 1 ? 1 : 0) + (pos > 0 ? 1 : 0);
+            float aw = arrows == 2 ? 0.5f : 1f;
+            btns.addView(Ui.flexButton(a, L.t("Remove", "Hapus"), false, 2f, v -> askRemoveMod(m)));
+            if (pos < count - 1) btns.addView(Ui.flexButton(a, "▼", false, aw, v -> moveMod(m, 1)));
+            if (pos > 0) btns.addView(Ui.flexButton(a, "▲", false, aw, v -> moveMod(m, -1)));
             card.addView(btns);
             col.addView(card);
         }
@@ -277,7 +280,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.0 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.0 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.1 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.1 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

@@ -167,10 +167,14 @@ final class Ui {
     }
     /** A button that sits in a row of several buttons of the same width. */
     static Button rowButton(Context c, String s, boolean strong, View.OnClickListener l) {
+        return flexButton(c, s, strong, 1f, l);
+    }
+    /** A button in a row that shares the width by its weight (e.g. weight 2 for a wide button out of three parts). */
+    static Button flexButton(Context c, String s, boolean strong, float weight, View.OnClickListener l) {
         Button b = button(c, s, strong, l);
         b.setPadding(0, 0, 0, 0);
         b.setTextSize(14);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(c, 46), 1);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(c, 46), weight);
         p.setMargins(dp(c, 3), dp(c, 6), dp(c, 3), 0);
         b.setLayoutParams(p);
         return b;
