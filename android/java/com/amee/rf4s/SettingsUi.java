@@ -126,6 +126,16 @@ final class SettingsUi {
             v -> chooseGameSource()));
         if (inGame) col.addView(Ui.note(a, L.t("Changing the game folder or file needs a new start of the game.",
             "Mengganti folder atau file game perlu memulai ulang game.")));
+        // keep the game in memory while other apps are used
+        Ui.ToggleRow keepRow = Ui.toggleRow(a, L.t("Keep running in background", "Tetap berjalan di latar belakang"),
+            L.t("A small notification keeps the game alive while you open other apps", "Notifikasi kecil menjaga game tetap hidup saat kamu membuka aplikasi lain"),
+            set.keepAlive(), null);
+        keepRow.toggle.setOnCheckedChangeListener((b, checked) -> {
+            if (checked == set.keepAlive()) return;
+            set.set("keepalive", checked ? "on" : "off");
+            host.onSetting("keepalive");
+        });
+        col.addView(keepRow.view);
         col.addView(Ui.sectionLabel(a, L.t("Saves", "Save")));
         col.addView(Ui.actionRow(a, GameFiles.saveStatus(a), null, null));
         if (!inGame) {
@@ -222,7 +232,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.6 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.6 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.7 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.7 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

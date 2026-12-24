@@ -169,14 +169,71 @@ static void GLAPI_ esGetBufferSubData(U t, i64 o, i64 n, void* d) {
   if (n <= 0) return;
   if (void* s = mp(t, o, n, 1)) { memcpy(d, s, n); um(t); } else memset(d, 0, n);
 }
+// ---- state cache: the game sets the same program, textures, caps, blend state and buffers over and over per draw.
+// Skipping the calls that change nothing saves driver work on every frame (state changes are expensive on mobile GPUs).
+namespace {
+struct StateCache {
+  U prog = 0;            // glUseProgram
+  U activeTex = 0x84C0;  // glActiveTexture, GL_TEXTURE0
+  U vao = 0;             // glBindVertexArray
+  U bufArr = 0, bufUni = 0;
+  U fbRead = 0, fbDraw = 0;
+  U rgbS = 1, rgbD = 0, aS = 1, aD = 0, rgbEq = 0x8006, aEq = 0x8006;  // GL_ONE, GL_ZERO, GL_FUNC_ADD
+  U depthFunc = 0x0203, cullFace = 0x0405, frontFace = 0x0901;           // GL_LESS, GL_BACK, GL_CCW
+  u8 depthMask = 1, colorMask[4] = {1, 1, 1, 1};
+  bool vpKnown = false, scKnown = false;
+  I vp[4] = {}, sc[4] = {};
+} C;
+const int UNITS = 32;
+U texByUnit[UNITS][4];  // 2D, cube map, 3D, 2D array; static = zeroed like the GL defaults
+}
+static void GLAPI_ esUseProgram(U prog) { GLP(void, "glUseProgram", (U)); if (C.prog == prog) return; C.prog = prog; p(prog); }
+static void GLAPI_ esActiveTexture(U unit) { GLP(void, "glActiveTexture", (U)); if (C.activeTex == unit) return; C.activeTex = unit; p(unit); }
+static void GLAPI_ esBindTexture(U target, U tex) {
+  GLP(void, "glBindTexture", (U, U));
+  int k = target == 0x0DE1 ? 0 : target == 0x8513 ? 1 : target == 0x806F ? 2 : target == 0x8C1A ? 3 : -1;
+  int u = (int)C.activeTex - 0x84C0;
+  if (k >= 0 && u >= 0 && u < UNITS) { if (texByUnit[u][k] == tex) return; texByUnit[u][k] = tex; }
+  p(target, tex);
+}
+static void GLAPI_ esBindVertexArray(U vao) { GLP(void, "glBindVertexArray", (U)); if (C.vao == vao) return; C.vao = vao; p(vao); }
+static void GLAPI_ esBindBuffer(U target, U buf) { GLP(void, "glBindBuffer", (U, U));
+  if (target == 0x8892) { if (C.bufArr == buf) return; C.bufArr = buf; }
+  else if (target == 0x8A11) { if (C.bufUni == buf) return; C.bufUni = buf; }
+  p(target, buf);
+}
+static void GLAPI_ esBlendFunc(U s, U d) { GLP(void, "glBlendFunc", (U, U)); if (C.rgbS == s && C.rgbD == d && C.aS == s && C.aD == d) return; C.rgbS = C.aS = s; C.rgbD = C.aD = d; p(s, d); }
+static void GLAPI_ esBlendFuncSeparate(U sr, U dr, U sa, U da) { GLP(void, "glBlendFuncSeparate", (U, U, U, U)); if (C.rgbS == sr && C.rgbD == dr && C.aS == sa && C.aD == da) return; C.rgbS = sr; C.rgbD = dr; C.aS = sa; C.aD = da; p(sr, dr, sa, da); }
+static void GLAPI_ esBlendEquation(U e) { GLP(void, "glBlendEquation", (U)); if (C.rgbEq == e && C.aEq == e) return; C.rgbEq = C.aEq = e; p(e); }
+static void GLAPI_ esBlendEquationSeparate(U er, U ea) { GLP(void, "glBlendEquationSeparate", (U, U)); if (C.rgbEq == er && C.aEq == ea) return; C.rgbEq = er; C.aEq = ea; p(er, ea); }
+static void GLAPI_ esDepthMask(u8 m) { GLP(void, "glDepthMask", (u8)); if (C.depthMask == m) return; C.depthMask = m; p(m); }
+static void GLAPI_ esDepthFunc(U f) { GLP(void, "glDepthFunc", (U)); if (C.depthFunc == f) return; C.depthFunc = f; p(f); }
+static void GLAPI_ esCullFace(U m) { GLP(void, "glCullFace", (U)); if (C.cullFace == m) return; C.cullFace = m; p(m); }
+static void GLAPI_ esFrontFace(U m) { GLP(void, "glFrontFace", (U)); if (C.frontFace == m) return; C.frontFace = m; p(m); }
+static void GLAPI_ esColorMask(u8 r, u8 g, u8 b, u8 a) { GLP(void, "glColorMask", (u8, u8, u8, u8)); if (C.colorMask[0] == r && C.colorMask[1] == g && C.colorMask[2] == b && C.colorMask[3] == a) return; C.colorMask[0] = r; C.colorMask[1] = g; C.colorMask[2] = b; C.colorMask[3] = a; p(r, g, b, a); }
+static void GLAPI_ esBindFramebuffer(U target, U fb) { GLP(void, "glBindFramebuffer", (U, U));
+  if (target == 0x8D40) { if (C.fbRead == fb && C.fbDraw == fb) return; C.fbRead = C.fbDraw = fb; }
+  else if (target == 0x8CA8) { if (C.fbRead == fb) return; C.fbRead = fb; }
+  else if (target == 0x8CA9) { if (C.fbDraw == fb) return; C.fbDraw = fb; }
+  p(target, fb);
+}
+static void GLAPI_ esViewport(I x, I y, I w, I h) { GLP(void, "glViewport", (I, I, I, I));
+  if (C.vpKnown && C.vp[0] == x && C.vp[1] == y && C.vp[2] == w && C.vp[3] == h) return;
+  C.vpKnown = true; C.vp[0] = x; C.vp[1] = y; C.vp[2] = w; C.vp[3] = h; p(x, y, w, h);
+}
+static void GLAPI_ esScissor(I x, I y, I w, I h) { GLP(void, "glScissor", (I, I, I, I));
+  if (C.scKnown && C.sc[0] == x && C.sc[1] == y && C.sc[2] == w && C.sc[3] == h) return;
+  C.scKnown = true; C.sc[0] = x; C.sc[1] = y; C.sc[2] = w; C.sc[3] = h; p(x, y, w, h);
+}
 static bool capOk(U c) {
   switch (c) { case 0xB44: case 0xB71: case 0xB90: case 0xBD0: case 0xBE2: case 0xC11: case 0x8037: case 0x809E: case 0x80A0: case 0x8C89: case 0x8D69: case 0x8E51: case 0x92E0: case 0x8242: return true; }
   static std::map<U, int> seen; if (!seen[c]++) rlog("glEnable/glDisable %x has no GLES counterpart, ignored", c);
   return false;
 }
-static void GLAPI_ esEnable(U c) { GLP(void, "glEnable", (U)); if (capOk(c)) p(c); }
-static void GLAPI_ esDisable(U c) { GLP(void, "glDisable", (U)); if (capOk(c)) p(c); }
-static u8 GLAPI_ esIsEnabled(U c) { GLP(u8, "glIsEnabled", (U)); return capOk(c) ? p(c) : 0; }
+static std::map<U, u8> capState;  // all these caps are off at start, like in GL
+static void GLAPI_ esEnable(U c) { GLP(void, "glEnable", (U)); if (!capOk(c) || capState[c]) return; capState[c] = 1; p(c); }
+static void GLAPI_ esDisable(U c) { GLP(void, "glDisable", (U)); if (!capOk(c) || !capState[c]) return; capState[c] = 0; p(c); }
+static u8 GLAPI_ esIsEnabled(U c) { return capOk(c) && capState[c] ? 1 : 0; }
 static void GLAPI_ esTexParameteri(U t, U n, I v) {
   GLP(void, "glTexParameteri", (U, U, I));
   if (n == 0x8501 || n == 0x884B || n == 0x8191) return;  // LOD bias, depth mode, automatic mipmaps
@@ -208,6 +265,10 @@ void* glProc(const char* n) {
     {"glShaderSource", (void*)esShaderSource}, {"glCompressedTexImage2D", (void*)esCompressedTexImage2D}, {"glTexImage2D", (void*)esTexImage2D}, {"glCopyTexImage2D", (void*)esCopyTexImage2D},
     {"glGetTexImage", (void*)esGetTexImage}, {"glClearDepth", (void*)esClearDepth}, {"glGetBufferSubData", (void*)esGetBufferSubData}, {"glEnable", (void*)esEnable}, {"glDisable", (void*)esDisable},
     {"glIsEnabled", (void*)esIsEnabled}, {"glTexParameteri", (void*)esTexParameteri}, {"glTexParameterf", (void*)esTexParameterf}, {"glPixelStorei", (void*)esPixelStorei},
+    {"glUseProgram", (void*)esUseProgram}, {"glActiveTexture", (void*)esActiveTexture}, {"glBindTexture", (void*)esBindTexture}, {"glBindVertexArray", (void*)esBindVertexArray},
+    {"glBindBuffer", (void*)esBindBuffer}, {"glBlendFunc", (void*)esBlendFunc}, {"glBlendFuncSeparate", (void*)esBlendFuncSeparate}, {"glBlendEquation", (void*)esBlendEquation},
+    {"glBlendEquationSeparate", (void*)esBlendEquationSeparate}, {"glDepthMask", (void*)esDepthMask}, {"glDepthFunc", (void*)esDepthFunc}, {"glCullFace", (void*)esCullFace},
+    {"glFrontFace", (void*)esFrontFace}, {"glColorMask", (void*)esColorMask}, {"glBindFramebuffer", (void*)esBindFramebuffer}, {"glViewport", (void*)esViewport}, {"glScissor", (void*)esScissor},
     {"glBindFragDataLocation", (void*)esBindFragDataLocation}, {"glGetIntegerv", (void*)esGetIntegerv}, {"glGetString", (void*)esGetString}};
   if (g_es) { auto i = m.find(n); if (i != m.end()) return i->second; }
   return SDL_GL_GetProcAddress(n);

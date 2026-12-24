@@ -39,13 +39,15 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePauseGame(boolean paused);
     static native void nativeAppState(int state);  // bit 0 started, bit 1 surface ready, bit 2 window focus
+    static native void nativeOnBackground();  // trims the file image caches while the app is away
     static native float nativeFps();
     static native String nativeState(boolean on);
     static native int nativeStateSeq();  // goes up when the second screen data changed
     static native void nativeEscape();
     static native int[] nativePicture(String name, boolean trim, int times);
     static GameActivity current;
-    private static final int PICK_GAME = 1, PICK_IMAGE = 5;
+    private static final int PICK_GAME = 1, PICK_IMAGE = 5, REQ_NOTIF = 6;
+    private static boolean notifAsked;
 
     private Settings set;
     private TouchPad pad;
@@ -124,6 +126,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
         current = this;
         playBase = set.playSeconds();
+        startKeepAlive();
         applyOrientation();
         pad = new TouchPad(this, this, set);
         pad.setNintendo(set.layout().equals("nintendo"));
@@ -394,6 +397,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         ui.removeCallbacks(sdlCheck);
         Perf.log(this, "perf: onStop" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : "") + " " + sdlState());
         updateNativeAppState();
+        nativeOnBackground();  // let go of the image caches while the app is in the background
         showSecond();
         super.onStop();
         Perf.log(this, "perf: onStop done " + sdlState());
@@ -404,6 +408,16 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         try { ready = mSurface != null && mSurface.mIsSurfaceReady; } catch (Throwable ignored) { }
         int s = (started ? 1 : 0) | (ready ? 2 : 0) | (SDLActivity.mHasFocus ? 4 : 0);
         nativeAppState(s);
+    }
+    /** Starts the foreground service that keeps the game process alive while other apps are used. */
+    private void startKeepAlive() {
+        if (!set.keepAlive()) { KeepAliveService.stop(this); return; }
+        KeepAliveService.start(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !notifAsked) {
+            notifAsked = true;
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
     }
     // ---- SDL's own Android lifecycle can lose the resume after our pause menu was open while the screen went off
     // (the SDL thread then stays parked in SDL's pause and the picture stays black). These checks see to it that the
@@ -470,6 +484,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
         ui.removeCallbacksAndMessages(null);
         flushPlay();
+        KeepAliveService.stop(this);
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
         if (deckPanel != null && deckRunning) { deckPanel.stop(); deckRunning = false; }
         if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());  // the next start needs a fresh process
@@ -557,6 +572,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             ui.post(this::applyLayout);
             ui.postDelayed(this::applyLayout, 300);
             ui.postDelayed(() -> { if (settingsOverlay != null) onRebuild(); }, 350);  // rows differ per orientation
+        } else if ("keepalive".equals(key)) {
+            startKeepAlive();
         }
     }
     @Override public void onRestartGame() { restartGame(); }

@@ -34,6 +34,7 @@ uint32_t inodeCount();
 uint32_t fragmentCount();
 Counters counters();
 std::string lastError();
+void trim();  // drops the block caches (called while the app is in the background)
 
 // Paths inside the image use '/' and no leading slash: "" is the root, "Bundle/Manifest.plist" a file.
 // Names are matched without caring about upper and lower case, like on Windows.

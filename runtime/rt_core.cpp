@@ -57,6 +57,7 @@ void* galloc(size_t n, size_t align) {
   return h + 1;
 }
 size_t gsize(void* p) { Hdr* h = (Hdr*)p - 1; return h->magic == 0xA11A11A1 ? h->cls : (size_t)h->size; }
+size_t gheapUsed() { return g_cur ? (size_t)((u64)g_cur - ARENA) : 0; }
 void gfree(void* p) {
   if (!p) return;
   Hdr* h = (Hdr*)p - 1;

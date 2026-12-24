@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amee.rf4s" android:versionCode="24" android:versionName="0.9.6" android:installLocation="auto">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amee.rf4s" android:versionCode="25" android:versionName="0.9.7" android:installLocation="auto">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
   <uses-feature android:glEsVersion="0x00030002" android:required="true" />
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -7,6 +7,9 @@
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
   <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <application android:label="Rune Factory 4S" android:icon="@mipmap/icon" android:allowBackup="false" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true"
       android:theme="@style/App" android:hardwareAccelerated="true" android:largeHeap="true" android:isGame="true" android:appCategory="game">
     <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="unspecified" android:launchMode="singleTask"
@@ -21,5 +24,8 @@
         android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
     <activity android:name=".SecondActivity" android:process=":game" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:theme="@style/Game"
         android:taskAffinity="com.amee.rf4s.second" android:resizeableActivity="true" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
+    <service android:name=".KeepAliveService" android:process=":game" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the paused game in memory while other apps are used" />
+    </service>
   </application>
 </manifest>

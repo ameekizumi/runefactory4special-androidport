@@ -138,6 +138,7 @@ static void* proc(const char* n) { void* p = glProc(n); if (!p) fatal("graphics 
 #define CALL(r, n, types) ((r(*) types)proc(n))
 struct MapRec { void* shadow; size_t n; };
 static std::map<u32, MapRec> g_maps;
+static std::map<u32, U> g_bufUsage;  // glBufferData usage per buffer, so an unmap can give the buffer fresh storage
 static u32 boundBuffer(u32 t) {
   int b = 0;
   ((void(*)(u32, int*))glProc("glGetIntegerv"))(t == 0x8892 ? 0x8894 : t == 0x8893 ? 0x8895 : t == 0x8A11 ? 0x8A28 : t == 0x88EB ? 0x88ED : t == 0x88EC ? 0x88EF : t == 0x8F36 ? 0x8F36 : 0x8F37, &b);
@@ -233,10 +234,11 @@ void reg_gfx() {
   DEF("__glewBufferData", [](U t, i64 n, P d, U u) {
     u32 b = boundBuffer(t); auto it = g_maps.find(b);
     if (it != g_maps.end()) { gfree(it->second.shadow); g_maps.erase(it); }
+    g_bufUsage[b] = u;
     CALL(void, "glBufferData", (U, i64, P, U))(t, n, d, u);
   });
   DEF("__glewDeleteBuffers", [](I n, U* b) {
-    for (int i = 0; i < n; i++) { auto it = g_maps.find(b[i]); if (it != g_maps.end()) { gfree(it->second.shadow); g_maps.erase(it); } }
+    for (int i = 0; i < n; i++) { auto it = g_maps.find(b[i]); if (it != g_maps.end()) { gfree(it->second.shadow); g_maps.erase(it); } g_bufUsage.erase(b[i]); }
     CALL(void, "glDeleteBuffers", (I, U*))(n, b);
   });
   DEF("__glewMapBuffer", [](U t, U) -> void* {
@@ -255,7 +257,12 @@ void reg_gfx() {
     if (it == g_maps.end()) return 0;
     MapRec r = it->second; float* f = (float*)r.shadow;
     if (g_glTrace && g_mapLog++ < 400) rlog("unmap frame %d target %x buffer %u: %g %g %g %g | %g %g %g %g", g_frames, t, b, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
-    CALL(void, "glBufferSubData", (U, i64, i64, void*))(t, 0, r.n, r.shadow); gfree(r.shadow); g_maps.erase(it); return 1;
+    // re-specifying the storage (like orphaning) instead of writing into it: the driver need not wait for the GPU to
+    // finish reading the old contents, and this is the whole mapped buffer anyway
+    auto u = g_bufUsage.find(b);
+    if (u != g_bufUsage.end()) CALL(void, "glBufferData", (U, i64, P, U))(t, (i64)r.n, r.shadow, u->second);
+    else CALL(void, "glBufferSubData", (U, i64, i64, void*))(t, 0, r.n, r.shadow);
+    gfree(r.shadow); g_maps.erase(it); return 1;
   });
 
 #define S(n) def(#n, (decltype(&n))&n)

@@ -486,6 +486,12 @@ uint32_t inodeCount() { std::lock_guard<std::mutex> l(g_m); return g_inodes; }
 uint32_t fragmentCount() { std::lock_guard<std::mutex> l(g_m); return g_fragments; }
 Counters counters() { std::lock_guard<std::mutex> l(g_m); return g_cnt; }
 std::string lastError() { std::lock_guard<std::mutex> l(g_m); return g_lastErr; }
+void trim() {
+  std::lock_guard<std::mutex> l(g_m);
+  g_meta.clear(); g_metaOrder.clear();
+  g_data.clear(); g_dataOrder.clear();
+  SQFS_LOG("block caches dropped while in background");
+}
 const char* compressionName() { std::lock_guard<std::mutex> l(g_m); return nameOf(g_comp); }
 
 bool stat(const std::string& path, Stat& out) {

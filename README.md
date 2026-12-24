@@ -53,6 +53,7 @@ No second screen? The game plays normally on one screen.
 - Press Android **Back** while playing to open the port's settings
 - Optional frame rate display, kept clear of the phone's rounded screen corners
 - Total play time in the pause menu (it only counts while the game really runs, not while the emulator's own menu is open)
+- **Keep running in background** (on by default): a small notification keeps the paused game in memory while you open other apps (optional foreground service)
 - **Export log** in the full settings screen for bug reports (performance, image and error lines)
 - Built-in cheats, all off by default, for every start or only while playing ([list](#-cheats))
 

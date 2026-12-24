@@ -191,4 +191,7 @@ final class Settings {
         try { return Math.max(0, Long.parseLong(get("playtime", "0").trim())); } catch (NumberFormatException e) { return 0; }
     }
     void setPlaySeconds(long s) { set("playtime", Long.toString(Math.max(0, s))); }
+
+    /** Keep the game alive in the background with a foreground notification (on by default). */
+    boolean keepAlive() { return !get("keepalive", "on").equals("off"); }
 }
