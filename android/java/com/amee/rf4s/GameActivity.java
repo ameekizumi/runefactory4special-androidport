@@ -367,18 +367,62 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected void onStart() {
         super.onStart();
         started = true;
-        Perf.log(this, "perf: onStart" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : ""));
+        Perf.log(this, "perf: onStart" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : "") + " " + sdlState());
         showSecond();
         ui.postDelayed(playTick, 1000);
+        checkSdlResumeSoon();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        Perf.log(this, "perf: onResume " + sdlState());
+        checkSdlResumeSoon();
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        Perf.log(this, "perf: focus " + hasFocus + " " + sdlState());
+        if (hasFocus) checkSdlResumeSoon();
     }
     @Override protected void onStop() {
         started = false;
         tickPlay();
         ui.removeCallbacks(playTick);
-        Perf.log(this, "perf: onStop" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : ""));
+        ui.removeCallbacks(sdlCheck);
+        Perf.log(this, "perf: onStop" + (menu != null || settingsOverlay != null ? " (game paused by emu menu)" : "") + " " + sdlState());
         showSecond();
         super.onStop();
+        Perf.log(this, "perf: onStop done " + sdlState());
     }
+    // ---- SDL's own Android lifecycle can lose the resume after our pause menu was open while the screen went off
+    // (the SDL thread then stays parked in SDL's pause and the picture stays black). These checks see to it that the
+    // resume reaches SDL anyway, and write the SDL state into the log.
+    private String sdlState() {
+        boolean ready = false;
+        try { ready = mSurface != null && mSurface.mIsSurfaceReady; } catch (Throwable ignored) { }
+        return "sdl next=" + SDLActivity.mNextNativeState + " cur=" + SDLActivity.mCurrentNativeState + " surf=" + ready
+            + " focus=" + SDLActivity.mHasFocus + " resumed=" + SDLActivity.mIsResumedCalled;
+    }
+    private int sdlChecks;
+    private final Runnable sdlCheck = new Runnable() {
+        @Override public void run() {
+            if (!started || mSDLThread == null) return;
+            if (SDLActivity.mCurrentNativeState == SDLActivity.NativeState.RESUMED) return;
+            boolean ready = false;
+            try { ready = mSurface != null && mSurface.mIsSurfaceReady; } catch (Throwable ignored) { }
+            if (ready && SDLActivity.mHasFocus && SDLActivity.mIsResumedCalled) {  // SDL's own conditions: let it try once more
+                SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
+                SDLActivity.handleNativeState();
+                Perf.log(this, "perf: sdl state check -> handleNativeState: " + sdlState());
+                if (SDLActivity.mCurrentNativeState == SDLActivity.NativeState.RESUMED) return;
+            }
+            if (sdlChecks++ < 8) { ui.postDelayed(this, 150); return; }
+            Perf.log(this, "perf: sdl resume forced by the app (" + sdlState() + ")");
+            SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
+            SDLActivity.mCurrentNativeState = SDLActivity.NativeState.RESUMED;
+            SDLActivity.nativeResume();  // Android_ResumeSem: SDL restores the GL context and sends the foreground events
+            if (mSurface != null) mSurface.handleResume();
+        }
+    };
+    private void checkSdlResumeSoon() { sdlChecks = 0; ui.removeCallbacks(sdlCheck); ui.postDelayed(sdlCheck, 250); }
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (LogExport.handleResult(this, req, res, d)) return;

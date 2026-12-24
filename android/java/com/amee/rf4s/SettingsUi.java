@@ -222,7 +222,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.4 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.4 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.5 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.5 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
