@@ -141,8 +141,10 @@ static void GLAPI_ esTexImage2D(U t, I lv, I f, I w, I h, I, U fm, U ty, const v
   static int logs;
   if (logs < 40 && (fm == 0x1902 || ty != 0x1401)) { logs++; rlog("texture %dx%d internal %x format %x type %x data %d", w, h, f, fm, ty, d != nullptr); }
   if (fm == 0x1902 && ty != 0x1406 && ty != 0x1403) ty = 0x1405;
+  static auto ge = (U(GLAPI_*)())SDL_GL_GetProcAddress("glGetError");
+  while (ge()) {}  // drop errors left by earlier calls, so a refusal reported here is this upload's own
   texImage(t, lv, f, w, h, fm, ty, d);
-  static auto ge = (U(GLAPI_*)())SDL_GL_GetProcAddress("glGetError"); static int errs;  // a refused texture shows up black, so say it
+  static int errs;  // a refused texture shows up black, so say it
   if (errs < 20) if (U e = ge()) { errs++; rlog("texture refused: error %x, %dx%d internal %x format %x type %x", e, w, h, f, fm, ty); }
 }
 static void GLAPI_ esCopyTexImage2D(U t, I lv, U f, I x, I y, I w, I h, I) {
@@ -225,6 +227,35 @@ static void GLAPI_ esScissor(I x, I y, I w, I h) { GLP(void, "glScissor", (I, I,
   if (C.scKnown && C.sc[0] == x && C.sc[1] == y && C.sc[2] == w && C.sc[3] == h) return;
   C.scKnown = true; C.sc[0] = x; C.sc[1] = y; C.sc[2] = w; C.sc[3] = h; p(x, y, w, h);
 }
+// A deleted object that was bound is unbound by GL, and the driver may hand the same name out again for a new object.
+// If the cache still believed the old name was bound, the next bind of the recycled name would be skipped and its upload
+// would land on the wrong object (black textures, incomplete framebuffers). So forget deleted names everywhere.
+static const U GONE = 0xFFFFFFFFu;
+static void GLAPI_ esDeleteTextures(I n, const U* names) {
+  GLP(void, "glDeleteTextures", (I, const U*));
+  for (int i = 0; i < n; i++) { U nm = names[i]; if (!nm) continue;
+    for (int u = 0; u < UNITS; u++) for (int k = 0; k < 4; k++) if (texByUnit[u][k] == nm) texByUnit[u][k] = 0; }
+  p(n, names);
+}
+static void GLAPI_ esDeleteVertexArrays(I n, const U* names) {
+  GLP(void, "glDeleteVertexArrays", (I, const U*));
+  for (int i = 0; i < n; i++) if (names[i] && C.vao == names[i]) C.vao = 0;
+  p(n, names);
+}
+static void GLAPI_ esDeleteFramebuffers(I n, const U* names) {
+  GLP(void, "glDeleteFramebuffers", (I, const U*));
+  for (int i = 0; i < n; i++) { U nm = names[i]; if (!nm) continue; if (C.fbRead == nm) C.fbRead = 0; if (C.fbDraw == nm) C.fbDraw = 0; }
+  p(n, names);
+}
+static void GLAPI_ esDeleteProgram(U prog) {
+  GLP(void, "glDeleteProgram", (U));
+  if (C.prog == prog) C.prog = GONE;  // a program still in use stays current; make the next bind call the driver
+  p(prog);
+}
+// Called from the buffer delete shim in rt_gfx.cpp.
+void esForgetDeletedBuffers(I n, const U* names) {
+  for (int i = 0; i < n; i++) { U nm = names[i]; if (!nm) continue; if (C.bufArr == nm) C.bufArr = 0; if (C.bufUni == nm) C.bufUni = 0; }
+}
 static bool capOk(U c) {
   switch (c) { case 0xB44: case 0xB71: case 0xB90: case 0xBD0: case 0xBE2: case 0xC11: case 0x8037: case 0x809E: case 0x80A0: case 0x8C89: case 0x8D69: case 0x8E51: case 0x92E0: case 0x8242: return true; }
   static std::map<U, int> seen; if (!seen[c]++) rlog("glEnable/glDisable %x has no GLES counterpart, ignored", c);
@@ -269,6 +300,7 @@ void* glProc(const char* n) {
     {"glBindBuffer", (void*)esBindBuffer}, {"glBlendFunc", (void*)esBlendFunc}, {"glBlendFuncSeparate", (void*)esBlendFuncSeparate}, {"glBlendEquation", (void*)esBlendEquation},
     {"glBlendEquationSeparate", (void*)esBlendEquationSeparate}, {"glDepthMask", (void*)esDepthMask}, {"glDepthFunc", (void*)esDepthFunc}, {"glCullFace", (void*)esCullFace},
     {"glFrontFace", (void*)esFrontFace}, {"glColorMask", (void*)esColorMask}, {"glBindFramebuffer", (void*)esBindFramebuffer}, {"glViewport", (void*)esViewport}, {"glScissor", (void*)esScissor},
+    {"glDeleteTextures", (void*)esDeleteTextures}, {"glDeleteVertexArrays", (void*)esDeleteVertexArrays}, {"glDeleteFramebuffers", (void*)esDeleteFramebuffers}, {"glDeleteProgram", (void*)esDeleteProgram},
     {"glBindFragDataLocation", (void*)esBindFragDataLocation}, {"glGetIntegerv", (void*)esGetIntegerv}, {"glGetString", (void*)esGetString}};
   if (g_es) { auto i = m.find(n); if (i != m.end()) return i->second; }
   return SDL_GL_GetProcAddress(n);

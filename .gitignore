@@ -16,3 +16,6 @@ Rune Factory 4 Special/
 *.webm
 run/
 __pycache__/
+
+# harness runtime notes, attachments and background logs
+.harness/

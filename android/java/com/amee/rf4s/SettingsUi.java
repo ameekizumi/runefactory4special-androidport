@@ -36,6 +36,8 @@ final class SettingsUi {
         void onChooseGameImage();
         /** save the game log to a file the player picks */
         void onExportLog();
+        /** pick a mod .zip file and install it */
+        void onPickModZip();
     }
 
     private static final int PAGE_MAIN = 0, PAGE_CHEATS = 1;
@@ -189,37 +191,41 @@ final class SettingsUi {
         col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
             Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
         col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
-            set.lang().equals("id") ? "Bahasa Indonesia" : "English", v -> {
-                set.set("lang", set.lang().equals("id") ? "en" : "id");
-                L.apply(set);
-                host.onRebuild();
-            }).view);
+            set.lang().equals("id") ? "Bahasa Indonesia" : "English", v -> chooseLanguage()).view);
 
-        // mod and cheats
-        col.addView(Ui.sectionLabel(a, L.t("Indonesian mod and cheats", "Mod Indonesia dan cheat")));
-        final boolean[] quiet = {false};
-        final Ui.ToggleRow[] modRow = new Ui.ToggleRow[1];
-        modRow[0] = Ui.toggleRow(a, L.t("Indonesian language mod", "Mod Bahasa Indonesia"),
-            L.t("Full Indonesian dialogue and menus (version " + IdMod.VERSION + ")", "Dialog dan menu Bahasa Indonesia lengkap (versi " + IdMod.VERSION + ")"),
-            set.modId(), null);
-        modRow[0].toggle.setOnCheckedChangeListener((b, checked) -> {
-            if (quiet[0]) return;
-            boolean was = set.modId();
-            if (checked == was) return;
-            set.set("mod_id", checked ? "on" : "off");
-            if (host.inGame()) {
-                confirmRestart(L.t("Turning the Indonesian mod on or off needs a new start of the game.",
-                    "Mengaktifkan atau mematikan mod Bahasa Indonesia perlu memulai ulang game."), () -> {
-                        set.set("mod_id", was ? "on" : "off");
-                        quiet[0] = true;
-                        modRow[0].toggle.setChecked(was);
-                        quiet[0] = false;
-                    });
-            }
-        });
-        col.addView(modRow[0].view);
-        col.addView(Ui.note(a, L.t("Made from the separate Bahasa Indonesia mod (1.3.2, Selphia L10N Project): the text archives and menu pictures are laid over the game files without changing the game folder. Needs a restart.",
-            "Dibuat dari mod Bahasa Indonesia terpisah (1.3.2, Selphia L10N Project): arsip teks dan gambar menu dipasang di atas file game tanpa mengubah folder game. Butuh restart.")));
+        // mods
+        col.addView(Ui.sectionLabel(a, L.t("Mods", "Mod")));
+        java.util.List<Mods.Mod> mods = Mods.list(a);
+        if (mods.isEmpty()) col.addView(Ui.note(a, L.t("No mods installed yet. Install one from a .zip file, for example from Nexus Mods or a translation.",
+            "Belum ada mod terpasang. Pasang dari file .zip, misalnya dari Nexus Mods atau terjemahan.")));
+        for (final Mods.Mod m : mods) {
+            final boolean[] quiet = {false};
+            final Ui.ToggleRow[] row = new Ui.ToggleRow[1];
+            row[0] = Ui.toggleRow(a, m.name, L.t(m.files + (m.files == 1 ? " file" : " files"), m.files + " file"), m.enabled, null);
+            row[0].toggle.setOnCheckedChangeListener((b, checked) -> {
+                if (quiet[0] || checked == m.enabled) return;
+                Mods.setEnabled(a, m.id, checked);
+                if (host.inGame()) {
+                    confirmRestart(L.t("Turning a mod on or off needs a new start of the game.",
+                        "Mengaktifkan atau mematikan mod perlu memulai ulang game."), () -> {
+                            Mods.setEnabled(a, m.id, m.enabled);
+                            quiet[0] = true;
+                            row[0].toggle.setChecked(m.enabled);
+                            quiet[0] = false;
+                        });
+                }
+            });
+            row[0].view.setOnLongClickListener(v -> { askRemoveMod(m); return true; });
+            col.addView(row[0].view);
+        }
+        col.addView(Ui.actionRow(a, L.t("Install mod from .zip", "Pasang mod dari .zip"),
+            L.t("Pick a mod archive (Nexus Mods, translations, ...)", "Pilih arsip mod (Nexus Mods, terjemahan, ...)"),
+            v -> chooseModZip()));
+        col.addView(Ui.note(a, L.t("A mod is laid over the game files without changing them and is on as soon as it is installed. Long-press a mod to remove it. Changing mods needs a new start of the game.",
+            "Mod dipasang di atas file game tanpa mengubahnya dan langsung aktif setelah dipasang. Tekan lama sebuah mod untuk menghapusnya. Mengubah mod perlu memulai ulang game.")));
+
+        // cheats
+        col.addView(Ui.sectionLabel(a, L.t("Cheats", "Cheat")));
         col.addView(Ui.choiceRow(a, L.t("Cheats", "Cheat"),
             L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
@@ -232,7 +238,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.7 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.7 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.9.8 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.8 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
@@ -262,6 +268,51 @@ final class SettingsUi {
 
     private void chooseGameImage() {
         if (!GameFiles.askFiles(a)) host.onChooseGameImage();
+    }
+
+    /** The app language is picked from a small list that shows the language in use and the other one. */
+    private void chooseLanguage() {
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout content = Ui.column(a);
+        content.setPadding(0, Ui.dp(a, 6), 0, 0);
+        final String cur = set.lang();
+        final String[][] langs = {{"en", "English"}, {"id", "Bahasa Indonesia"}};
+        for (final String[] lg : langs) {
+            final boolean on = cur.equals(lg[0]);
+            content.addView(Ui.actionRow(a, (on ? "✓  " : "    ") + lg[1],
+                on ? L.t("Currently used", "Sedang digunakan") : L.t("Tap to use this language", "Ketuk untuk memakai bahasa ini"),
+                v -> {
+                    holder[0].dismiss();
+                    if (on) return;
+                    set.set("lang", lg[0]);
+                    L.apply(set);
+                    host.onRebuild();
+                }));
+        }
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Ui.dp(a, 14), 0, 0);
+        buttons.addView(Ui.rowButton(a, L.t("Cancel", "Batal"), false, v -> holder[0].dismiss()));
+        Dialog d = Ui.sheet(a, L.t("App language", "Bahasa aplikasi"), content, buttons, false);
+        holder[0] = d;
+        d.show();
+    }
+
+    private void chooseModZip() {
+        if (GameFiles.askFiles(a)) return;
+        host.onPickModZip();
+    }
+
+    private void askRemoveMod(final Mods.Mod m) {
+        Ui.dialog(a, L.t("Remove this mod?", "Hapus mod ini?"),
+            m.name + "\n\n" + L.t("Its files are removed from the app. The game files are not touched.",
+                "File mod dihapus dari aplikasi. File game tidak disentuh."),
+            L.t("Remove", "Hapus"), () -> {
+                Mods.remove(a, m.id);
+                if (host.inGame()) confirmRestart(L.t("Removing a mod needs a new start of the game.", "Menghapus mod perlu memulai ulang game."), () -> host.onRebuild());
+                else host.onRebuild();
+            },
+            L.t("Cancel", "Batal"), null);
     }
     private void choiceControl(LinearLayout col, String title, String sub, String key, String[] vals, String[] names) {
         int start = Math.max(0, Arrays.asList(vals).indexOf(set.get(key, vals[0])));

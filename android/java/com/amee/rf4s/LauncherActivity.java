@@ -68,6 +68,10 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
         super.onActivityResult(req, res, d);
         if (Saves.handleResult(this, req, res, d, () -> { if (ui != null) ui.refresh(); })) return;
         if (LogExport.handleResult(this, req, res, d)) return;
+        if (ModInstall.handleResult(this, req, res, d, (ok, msg) -> {
+            GameFiles.say(this, msg + (ok ? "\n\n" + L.t("Restart the game to use the mod.", "Mulai ulang game untuk memakai mod ini.") : ""));
+            if (ui != null) ui.refresh();
+        })) return;
         if (req == PICK_IMAGE && res == RESULT_OK && d != null && d.getData() != null) {
             String path = GameFiles.realFile(d.getData());
             if (path == null) {
@@ -146,4 +150,5 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onScreenMapEdit() { }
     @Override public void onChooseGameImage() { pickGameImage(); }
     @Override public void onExportLog() { LogExport.exportNow(this); }
+    @Override public void onPickModZip() { ModInstall.pick(this); }
 }

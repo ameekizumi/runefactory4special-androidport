@@ -56,6 +56,7 @@ No second screen? The game plays normally on one screen.
 - **Keep running in background** (on by default): a small notification keeps the paused game in memory while you open other apps (optional foreground service)
 - **Export log** in the full settings screen for bug reports (performance, image and error lines)
 - Built-in cheats, all off by default, for every start or only while playing ([list](#-cheats))
+- **Mods from .zip files** (Nexus Mods, translations, ...): install them in the settings, switch each one on or off, and the game restarts to apply them. The Indonesian translation mod is installed the same way; its files are no longer packed in the app
 
 ## 🪄 Cheats
 
@@ -101,7 +102,11 @@ The game files can live in one SquashFS image and be read block by block, withou
 mksquashfs "Rune Factory 4 Special" rf4s.sqsh -comp zstd -Xcompression-level 4 -b 128K -no-xattrs -no-exports
 ```
 
-(`gensquashfs -c zstd -X level=4 -b 131072 -D "Rune Factory 4 Special" rf4s.sqsh` from `squashfs-tools-ng` makes the same kind of image.) On the start screen (or in the in-game settings) tap **Choose game file**, then **.sqsh game file** in the little pop-up, and pick the image. The Indonesian mod keeps working: its files are laid over the image from a small folder in app storage, so the image is never changed. The game writes saves and settings to the usual save folder.
+(`gensquashfs -c zstd -X level=4 -b 131072 -D "Rune Factory 4 Special" rf4s.sqsh` from `squashfs-tools-ng` makes the same kind of image.) On the start screen (or in the in-game settings) tap **Choose game file**, then **.sqsh game file** in the little pop-up, and pick the image. Mods keep working: their files are laid over the image from a small folder in app storage, so the image is never changed. The game writes saves and settings to the usual save folder.
+
+#### Mods
+
+Mods are ordinary `.zip` files (for example the Indonesian translation or a mod from Nexus Mods). In the settings open **Mods → Install mod from .zip** and pick the archive; its files are unpacked into app storage and laid over the game under `Bundle/00_mods`, without touching the game files or the `.sqsh` image. Every installed mod has a switch (on/off) and a new or changed mod needs a new start of the game, so the game asks to restart (in game) or uses it the next time it starts. Long-press a mod to remove it. Text archives (`.jpn`) answer every language name the game asks for, and `.bntx`/`.bfres` pictures answer every localized name, so most PC and Switch mods work as they are.
 
 ### 3. Import your save (optional)
 

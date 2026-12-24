@@ -237,7 +237,9 @@ void reg_gfx() {
     g_bufUsage[b] = u;
     CALL(void, "glBufferData", (U, i64, P, U))(t, n, d, u);
   });
+  extern void esForgetDeletedBuffers(I n, const U* names);
   DEF("__glewDeleteBuffers", [](I n, U* b) {
+    esForgetDeletedBuffers(n, b);
     for (int i = 0; i < n; i++) { auto it = g_maps.find(b[i]); if (it != g_maps.end()) { gfree(it->second.shadow); g_maps.erase(it); } g_bufUsage.erase(b[i]); }
     CALL(void, "glDeleteBuffers", (I, U*))(n, b);
   });

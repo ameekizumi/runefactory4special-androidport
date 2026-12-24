@@ -96,14 +96,14 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
     @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
-        // with the Indonesian mod on, the game reads a folder of links that adds the mod files under Bundle/00_mods
+        // enabled mods are laid over the game through a folder of links that adds them under Bundle/00_mods
         long t0 = System.currentTimeMillis();
         boolean image = GameFiles.isImage(set.game());
-        String gameDir = image ? set.game() : IdMod.gameDir(this, set.game(), set.modId());
-        String overlay = image ? IdMod.imageOverlay(this, set.modId()) : "";
+        String gameDir = image ? set.game() : Mods.shadowGameDir(this, set.game());
+        String overlay = image ? Mods.overlayDir(this) : "";
         long modMs = System.currentTimeMillis() - t0;
         if (modMs > 30) Perf.log(this, "perf: mod folder " + gameDir + " in " + modMs + " ms");
-        Perf.log(this, "perf: start orient=" + set.orient() + " mod=" + set.modId() + " device=" + android.os.Build.MODEL);
+        Perf.log(this, "perf: start orient=" + set.orient() + " mods=" + Mods.summary(this) + " device=" + android.os.Build.MODEL);
         Perf.log(this, "perf: game source " + (image ? "sqsh image " : "folder ") + gameDir + (overlay.isEmpty() ? "" : " overlay=" + overlay));
         List<String> a = new ArrayList<>(Arrays.asList("game=" + gameDir, "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
         if (!overlay.isEmpty()) a.add("overlay=" + overlay);
@@ -453,6 +453,13 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (LogExport.handleResult(this, req, res, d)) return;
+        if (ModInstall.handleResult(this, req, res, d, (ok, msg) -> {
+            if (!ok) { GameFiles.say(this, msg); return; }
+            Ui.dialog(this, L.t("Restart the game?", "Mulai ulang game?"),
+                msg + "\n\n" + L.t("The mod is on from the next start of the game. Restart now?", "Mod aktif mulai start game berikutnya. Mulai ulang sekarang?"),
+                L.t("Restart now", "Mulai ulang"), this::restartGame,
+                L.t("Later", "Nanti"), () -> { if (settingsUi != null) settingsUi.refresh(); });
+        })) return;
         if (req != PICK_GAME && req != PICK_IMAGE) return;
         if (res != RESULT_OK || d == null || d.getData() == null) return;
         String path = req == PICK_GAME ? GameFiles.realPath(d.getData()) : GameFiles.realFile(d.getData());
@@ -589,6 +596,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     @Override public void onChooseGameImage() { pickGameImage(); }
     @Override public void onExportLog() { LogExport.exportNow(this); }
+    @Override public void onPickModZip() { ModInstall.pick(this); }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;
@@ -618,7 +626,6 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     }
     /** Closes this game and starts a new one with the new settings. The start process launches it, so the app goes back into the game instead of the home screen. */
     private void restartGame() {
-        if (set.modId()) IdMod.filesDir(this);  // copy the mod out now, so the fresh game starts quickly
         Intent i = new Intent(this, LauncherActivity.class);
         i.putExtra(LauncherActivity.EXTRA_RESTART, true);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);

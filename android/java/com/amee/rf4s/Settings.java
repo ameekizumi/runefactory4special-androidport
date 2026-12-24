@@ -24,6 +24,12 @@ final class Settings {
         p.setProperty(k, v);
         save();
     }
+    /** Drops a setting altogether (used when a mod is removed). */
+    void remove(String k) {
+        load();
+        p.remove(k);
+        save();
+    }
     private void save() {
         File t = new File(file.getPath() + ".tmp");
         try (OutputStream o = new FileOutputStream(t)) { p.store(o, null); } catch (IOException e) { return; }
@@ -46,7 +52,6 @@ final class Settings {
         return Locale.getDefault().getLanguage().equals("in") ? "id" : "en";
     }
     /** The Indonesian game translation mod: on or off. */
-    boolean modId() { return get("mod_id", "off").equals("on"); }
 
     /** Screen mode: "landscape" (the usual one, second screen on a second display) or "portrait" (game on top, second screen below) */
     String orient() { return get("orient", "landscape").equals("portrait") ? "portrait" : "landscape"; }
