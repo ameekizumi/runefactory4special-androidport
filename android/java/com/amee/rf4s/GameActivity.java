@@ -411,11 +411,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             if (ready && SDLActivity.mHasFocus && SDLActivity.mIsResumedCalled) {  // SDL's own conditions: let it try once more
                 SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
                 SDLActivity.handleNativeState();
-                Perf.log(this, "perf: sdl state check -> handleNativeState: " + sdlState());
+                Perf.log(GameActivity.this, "perf: sdl state check -> handleNativeState: " + sdlState());
                 if (SDLActivity.mCurrentNativeState == SDLActivity.NativeState.RESUMED) return;
             }
             if (sdlChecks++ < 8) { ui.postDelayed(this, 150); return; }
-            Perf.log(this, "perf: sdl resume forced by the app (" + sdlState() + ")");
+            Perf.log(GameActivity.this, "perf: sdl resume forced by the app (" + sdlState() + ")");
             SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
             SDLActivity.mCurrentNativeState = SDLActivity.NativeState.RESUMED;
             SDLActivity.nativeResume();  // Android_ResumeSem: SDL restores the GL context and sends the foreground events
