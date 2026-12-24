@@ -24,8 +24,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -131,8 +135,8 @@ final class Saves {
             "Slot " + names + " sudah terisi save."), 15, Ui.TEXT);
         msg.setLineSpacing(0, 1.15f);
         content.addView(msg);
-        TextView sub = Ui.text(a, L.t("Overwrite it, or keep the old save and put the new one in the next empty slot.",
-            "Timpa save yang ada, atau biarkan save lama dan simpan yang baru ke slot kosong berikutnya."), 13, Ui.DIM);
+        TextView sub = Ui.text(a, L.t("Overwrite it, or keep the old save: the conflicting save goes to the next empty slot, while the other saves in the zip stay in their own slots.",
+            "Timpa save yang ada, atau biarkan save lama: save yang bentrok dipindah ke slot kosong berikutnya, sedangkan save lain di zip tetap di slotnya masing-masing."), 13, Ui.DIM);
         sub.setPadding(0, Ui.dp(a, 6), 0, 0);
         sub.setLineSpacing(0, 1.15f);
         content.addView(sub);
@@ -150,17 +154,31 @@ final class Saves {
 
     private static void doImport(Activity a, File tmp, List<String> slotFiles, boolean hasSys, boolean overwrite, List<Integer> usedBefore, Runnable changed, Runnable restart) {
         File dir = Settings.saveDir(a);
-        List<Integer> used = new ArrayList<>(usedBefore);
         List<int[]> renames = new ArrayList<>();  // {from slot, to slot}
         StringBuilder done = new StringBuilder();
         try {
+            // Slots that will be taken: the ones already in the folder plus the imported saves that keep their number
+            // (a slot that is free now stays the slot of that imported save). A save whose slot is occupied is only
+            // moved to a slot that is still free after those are reserved: importing saves 1 and 2 into a folder that
+            // already has slot 1 gives slot 3 to save 1 and keeps save 2 in slot 2 (it must not land on save 2).
+            Set<Integer> claimed = new HashSet<>(usedBefore);
+            List<Integer> conflicts = new ArrayList<>();
             for (String n : slotFiles) {
-                int k = slotOf(n), to = k;
-                boolean conflict = used.contains(k);
-                if (conflict && !overwrite) {
-                    to = nextFree(used, k);
-                    if (to < 0) throw new IOException(L.t("no empty save slot is left", "tidak ada slot save kosong lagi"));
-                }
+                int k = slotOf(n);
+                if (usedBefore.contains(k)) conflicts.add(k);
+                else claimed.add(k);
+            }
+            Collections.sort(conflicts);
+            Map<Integer, Integer> targets = new HashMap<>();
+            for (int k : conflicts) {
+                if (overwrite) { targets.put(k, k); continue; }
+                int to = nextFree(claimed, k);
+                if (to < 0) throw new IOException(L.t("no empty save slot is left", "tidak ada slot save kosong lagi"));
+                targets.put(k, to);
+                claimed.add(to);
+            }
+            for (String n : slotFiles) {
+                int k = slotOf(n), to = targets.containsKey(k) ? targets.get(k) : k;
                 if (to < 1 || to > MAX_SLOT) throw new IOException(L.t("slot " + to + " does not exist in the game", "slot " + to + " tidak ada di game"));
                 String target = slotFile(to);
                 File f = new File(dir, target);
@@ -170,7 +188,6 @@ final class Saves {
                     if (!f.renameTo(bak)) throw new IOException("could not back up " + target);
                 }
                 try (InputStream i = new FileInputStream(new File(tmp, n)); OutputStream o = new FileOutputStream(f)) { copy(i, o); }
-                used.add(to);
                 if (to != k) renames.add(new int[]{k, to});
                 done.append("\n  ").append(target);
                 if (to != k) done.append(L.t("  (from slot ", "  (dari slot ") + k + ")");
@@ -199,8 +216,8 @@ final class Saves {
         }
     }
 
-    /** Next slot number after from that is not used: 1..20, wrapping once. */
-    private static int nextFree(List<Integer> used, int from) {
+    /** Next slot number after from that is not taken yet: 1..20, wrapping once. */
+    private static int nextFree(Set<Integer> used, int from) {
         for (int k = from + 1; k <= MAX_SLOT; k++) if (!used.contains(k)) return k;
         for (int k = 1; k < from; k++) if (!used.contains(k)) return k;
         return -1;
