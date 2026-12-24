@@ -1,10 +1,15 @@
 package com.amee.rf4s;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Environment;
 import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -13,7 +18,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
@@ -22,23 +30,52 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Importing and exporting the save files. The game keeps one file per save slot (rf4_s00.sav, rf4_s01.sav, ...) and
- * one system file (rf4_sys.sav), so several slots can be imported together: a zip holding those files, or several
- * .sav files picked at once in the file picker. Export writes every slot file and the system file into one zip.
+ * one system file (rf4_sys.sav). A save therefore travels as a zip that holds at least one slot file and rf4_sys.sav.
+ * Importing into a slot that already has a save asks: cancel, overwrite, or keep both (the new save goes to the next
+ * empty slot). Export writes one zip per slot (slot file + system file) into the Download folder.
  */
 final class Saves {
-    static final int REQ_IMPORT = 2, REQ_EXPORT = 3;
+    static final int REQ_IMPORT = 2;
     private static final String SAVE_NAME = "(?i)rf4_(s\\d\\d|sys)\\.sav";
     private static final long MAX_ONE = 64L << 20;
+    private static final int MAX_SLOT = 99;
 
     private Saves() { }
 
     static void pickImport(Activity a) {
-        a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_IMPORT);
+        a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT);
     }
-    static void pickExport(Activity a) {
-        a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "rf4s-saves.zip"), REQ_EXPORT);
+
+    /** Slot numbers found in the save folder (rf4_sNN.sav), ascending. */
+    static List<Integer> slots(Activity a) {
+        List<Integer> out = new ArrayList<>();
+        File[] fs = Settings.saveDir(a).listFiles();
+        if (fs != null) for (File f : fs) {
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            if (!f.isFile() || f.length() == 0 || !n.startsWith("rf4_s") || !n.endsWith(".sav") || n.length() != 11) continue;
+            String digits = n.substring(5, 7);
+            if (!digits.matches("\\d\\d")) continue;
+            int k = Integer.parseInt(digits);
+            if (!out.contains(k)) out.add(k);
+        }
+        Collections.sort(out);
+        return out;
+    }
+    static String slotFile(int n) { return String.format(Locale.ROOT, "rf4_s%02d.sav", n); }
+    private static int slotOf(String name) { return Integer.parseInt(name.substring(5, 7)); }
+
+    /** "Saves loaded: 2 slots (1, 3)" … for the save row of the settings. */
+    static String status(Activity a) {
+        List<Integer> s = slots(a);
+        if (s.isEmpty()) {
+            File sys = new File(Settings.saveDir(a), "rf4_sys.sav");
+            return sys.isFile() && sys.length() > 0 ? L.t("No saved games yet (only game settings)", "Belum ada save (baru pengaturan game)")
+                : L.t("No saves yet", "Belum ada save");
+        }
+        StringBuilder b = new StringBuilder();
+        for (int k : s) { if (b.length() > 0) b.append(", "); b.append(k); }
+        return L.t("Saves loaded: " + s.size() + (s.size() == 1 ? " slot" : " slots") + " (" + b + ")",
+            "Save dimuat: " + s.size() + " slot (" + b + ")");
     }
 
     static boolean handleResult(Activity a, int req, int res, Intent d, Runnable changed) {
@@ -46,101 +83,121 @@ final class Saves {
     }
 
     /**
-     * true when this result belonged to the saves pickers (cancelled included). changed runs after the files were
-     * imported; when restart is given the "imported" message asks to restart the game (in-game import).
+     * true when this result belonged to the save import picker (cancelled included). changed runs after the files
+     * were imported; when restart is given the "imported" message asks to restart the game (in-game import).
      */
     static boolean handleResult(Activity a, int req, int res, Intent d, Runnable changed, Runnable restart) {
-        if (req != REQ_IMPORT && req != REQ_EXPORT) return false;
-        if (res != Activity.RESULT_OK || d == null) return true;
-        if (req == REQ_EXPORT) {
-            if (d.getData() != null) exportSaves(a, d.getData());
-            return true;
-        }
-        List<Uri> uris = new ArrayList<>();
-        if (d.getClipData() != null) for (int i = 0; i < d.getClipData().getItemCount(); i++) uris.add(d.getClipData().getItemAt(i).getUri());
-        else if (d.getData() != null) uris.add(d.getData());
-        if (!uris.isEmpty()) importSaves(a, uris, changed, restart);
+        if (req != REQ_IMPORT) return false;
+        if (res != Activity.RESULT_OK || d == null || d.getData() == null) return true;
+        importZip(a, d.getData(), changed, restart);
         return true;
     }
 
-    private static String displayName(Activity a, Uri u) {
-        try (Cursor c = a.getContentResolver().query(u, null, null, null, null)) {
-            if (c != null && c.moveToFirst()) {
-                int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (i >= 0) { String n = c.getString(i); if (n != null && !n.isEmpty()) return n; }
-            }
-        } catch (Exception ignored) { }
-        String p = u.getLastPathSegment();
-        if (p == null) return "";
-        int sl = p.lastIndexOf('/');
-        return sl >= 0 ? p.substring(sl + 1) : p;
-    }
-
-    /** Reads the chosen zips (every rf4_*.sav inside) and chosen .sav files into a temp folder, then asks to import them. */
-    private static void importSaves(Activity a, List<Uri> uris, Runnable changed, Runnable restart) {
-        List<String> names = new ArrayList<>();
+    private static void importZip(Activity a, Uri u, Runnable changed, Runnable restart) {
         File tmp = new File(a.getCacheDir(), "import");
         Mods.deleteTree(tmp);
         tmp.mkdirs();
-        try {
-            for (Uri u : uris) {
-                String label = displayName(a, u).toLowerCase(Locale.ROOT);
-                if (label.endsWith(".zip")) {
-                    try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(a.getContentResolver().openInputStream(u)))) {
-                        for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
-                            String n = e.getName().replace('\\', '/');
-                            n = n.substring(n.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
-                            if (e.isDirectory() || !n.matches(SAVE_NAME)) continue;
-                            saveTo(z, new File(tmp, n));
-                            if (!names.contains(n)) names.add(n);
-                        }
-                    }
-                } else if (label.matches(SAVE_NAME)) {
-                    try (InputStream i = a.getContentResolver().openInputStream(u)) {
-                        if (i == null) throw new IOException("cannot read " + label);
-                        saveTo(i, new File(tmp, label));
-                    }
-                    if (!names.contains(label)) names.add(label);
-                }
+        boolean hasSys = false;
+        List<String> slotFiles = new ArrayList<>();
+        try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(a.getContentResolver().openInputStream(u)))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                String n = e.getName().replace('\\', '/');
+                n = n.substring(n.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+                if (e.isDirectory() || !n.matches(SAVE_NAME)) continue;
+                saveTo(z, new File(tmp, n));
+                if (n.endsWith("sys.sav")) hasSys = true;
+                else if (!slotFiles.contains(n)) slotFiles.add(n);
             }
         } catch (Exception e) {
-            GameFiles.say(a, L.t("The save files could not be read: ", "File save tidak bisa dibaca: ") + e.getMessage());
+            GameFiles.say(a, L.t("The zip could not be read: ", "Zip tidak bisa dibaca: ") + e.getMessage());
             return;
         }
-        if (names.isEmpty()) {
-            GameFiles.say(a, L.t("No Rune Factory 4 Special saves were found. Pick a zip that holds them or .sav files named like rf4_s00.sav and rf4_sys.sav (one file per save slot).",
-                "Tidak ada save Rune Factory 4 Special yang ditemukan. Pilih zip yang berisi save atau file .sav bernama seperti rf4_s00.sav dan rf4_sys.sav (satu file per slot save)."));
+        if (slotFiles.isEmpty() || !hasSys) {
+            GameFiles.say(a, L.t("A save zip must hold the slot file(s) (rf4_s00.sav, rf4_s01.sav, ...) together with rf4_sys.sav. Pick a zip exported by this app or one that has both.",
+                "Zip save harus berisi file slot (rf4_s00.sav, rf4_s01.sav, ...) bersama rf4_sys.sav. Pilih zip yang diekspor aplikasi ini atau zip yang berisi keduanya."));
             return;
         }
-        Ui.dialog(a, L.t("Import saves", "Impor save"),
-            L.t("Import ", "Impor ") + String.join(", ", names) + L.t("? Saves with the same name are replaced, and the old ones are kept as .bak files. Other slots are left alone.",
-                "? Save dengan nama sama akan diganti, dan yang lama disimpan sebagai file .bak. Slot lain tidak diubah."),
-            L.t("Import", "Impor"), () -> {
-                File dir = Settings.saveDir(a);
-                try {
-                    for (String n : names) {
-                        File to = new File(dir, n);
-                        if (to.exists()) {
-                            File bak = new File(dir, n + ".bak");
-                            bak.delete();
-                            if (!to.renameTo(bak)) throw new IOException("could not back up " + n);
-                        }
-                        try (InputStream i = new FileInputStream(new File(tmp, n)); OutputStream o = new FileOutputStream(to)) { copy(i, o); }
-                    }
-                    if (changed != null) changed.run();
-                    String msg = L.t("Imported ", "Berhasil impor ") + names.size() + L.t(names.size() == 1 ? " file." : " files.", " file.");
-                    if (restart != null) {
-                        Ui.dialog(a, L.t("Restart the game?", "Mulai ulang game?"),
-                            msg + "\n\n" + L.t("The game reads its saves at start. Restart now to see the imported saves?", "Game membaca save saat mulai. Mulai ulang sekarang untuk melihat save hasil impor?"),
-                            L.t("Restart now", "Mulai ulang"), restart,
-                            L.t("Later", "Nanti"), null);
-                    } else {
-                        GameFiles.say(a, msg);
-                    }
-                } catch (IOException e) {
-                    GameFiles.say(a, L.t("Import failed: ", "Impor gagal: ") + e.getMessage());
+        Collections.sort(slotFiles);
+        List<Integer> used = slots(a);
+        List<String> conflicts = new ArrayList<>();
+        for (String n : slotFiles) if (used.contains(slotOf(n))) conflicts.add(n);
+        if (conflicts.isEmpty()) { doImport(a, tmp, slotFiles, hasSys, true, used, changed, restart); return; }
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout content = Ui.column(a);
+        StringBuilder names = new StringBuilder();
+        for (String n : conflicts) { if (names.length() > 0) names.append(", "); names.append(n.subSequence(4, 7)); }
+        TextView msg = Ui.text(a, L.t("This save already has a save in slot " + names + ".",
+            "Slot " + names + " sudah terisi save."), 15, Ui.TEXT);
+        msg.setLineSpacing(0, 1.15f);
+        content.addView(msg);
+        TextView sub = Ui.text(a, L.t("Overwrite it, or keep the old save and put the new one in the next empty slot.",
+            "Timpa save yang ada, atau biarkan save lama dan simpan yang baru ke slot kosong berikutnya."), 13, Ui.DIM);
+        sub.setPadding(0, Ui.dp(a, 6), 0, 0);
+        sub.setLineSpacing(0, 1.15f);
+        content.addView(sub);
+        LinearLayout btns = new LinearLayout(a);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setPadding(0, Ui.dp(a, 14), 0, 0);
+        btns.addView(Ui.rowButton(a, L.t("Cancel", "Batal"), false, v -> holder[0].dismiss()));
+        btns.addView(Ui.rowButton(a, L.t("Overwrite", "Timpa"), false, v -> { holder[0].dismiss(); doImport(a, tmp, slotFiles, hasSys, true, used, changed, restart); }));
+        btns.addView(Ui.rowButton(a, L.t("Empty slot", "Slot kosong"), true, v -> { holder[0].dismiss(); doImport(a, tmp, slotFiles, hasSys, false, used, changed, restart); }));
+        Dialog d = Ui.sheet(a, L.t("Slot already used", "Slot sudah terisi"), content, btns, false);
+        holder[0] = d;
+        d.show();
+    }
+
+    private static void doImport(Activity a, File tmp, List<String> slotFiles, boolean hasSys, boolean overwrite, List<Integer> usedBefore, Runnable changed, Runnable restart) {
+        File dir = Settings.saveDir(a);
+        List<Integer> used = new ArrayList<>(usedBefore);
+        StringBuilder done = new StringBuilder();
+        try {
+            for (String n : slotFiles) {
+                int k = slotOf(n), to = k;
+                boolean conflict = used.contains(k);
+                if (conflict && !overwrite) {
+                    to = nextFree(used, k);
+                    if (to < 0) throw new IOException(L.t("no empty save slot is left", "tidak ada slot save kosong lagi"));
                 }
-            }, L.t("Cancel", "Batal"), null);
+                String target = slotFile(to);
+                File f = new File(dir, target);
+                if (f.exists()) {
+                    File bak = new File(dir, target + ".bak");
+                    bak.delete();
+                    if (!f.renameTo(bak)) throw new IOException("could not back up " + target);
+                }
+                try (InputStream i = new FileInputStream(new File(tmp, n)); OutputStream o = new FileOutputStream(f)) { copy(i, o); }
+                used.add(to);
+                done.append("\n  ").append(target);
+                if (to != k) done.append(L.t("  (from slot ", "  (dari slot ") + k + ")");
+            }
+            File sysTo = new File(dir, "rf4_sys.sav");
+            if (sysTo.exists()) {
+                File bak = new File(dir, "rf4_sys.sav.bak");
+                bak.delete();
+                if (!sysTo.renameTo(bak)) throw new IOException("could not back up rf4_sys.sav");
+            }
+            try (InputStream i = new FileInputStream(new File(tmp, "rf4_sys.sav")); OutputStream o = new FileOutputStream(sysTo)) { copy(i, o); }
+            done.append("\n  rf4_sys.sav");
+        } catch (IOException e) {
+            GameFiles.say(a, L.t("Import failed: ", "Impor gagal: ") + e.getMessage());
+            return;
+        }
+        if (changed != null) changed.run();
+        String msg = L.t("Imported:", "Berhasil impor:") + done + "\n\n" + L.t("The save that was in a slot is kept as .bak.", "Save yang sebelumnya di slot disimpan sebagai .bak.");
+        if (restart != null) {
+            Ui.dialog(a, L.t("Restart the game?", "Mulai ulang game?"),
+                msg + "\n" + L.t("The game reads its saves at start. Restart now to see the imported saves?", "Game membaca save saat mulai. Mulai ulang sekarang untuk melihat save hasil impor?"),
+                L.t("Restart now", "Mulai ulang"), restart, L.t("Later", "Nanti"), null);
+        } else {
+            GameFiles.say(a, msg);
+        }
+    }
+
+    /** Next slot number at or after from+1 that is not used (wraps around once). */
+    private static int nextFree(List<Integer> used, int from) {
+        for (int k = from + 1; k <= MAX_SLOT; k++) if (!used.contains(k)) return k;
+        for (int k = 0; k <= MAX_SLOT; k++) if (!used.contains(k)) return k;
+        return -1;
     }
 
     private static void saveTo(InputStream i, File to) throws IOException {
@@ -155,24 +212,47 @@ final class Saves {
         }
     }
 
-    /** Every slot file and the system file into one zip. */
-    private static void exportSaves(Activity a, Uri u) {
+    /** One zip per save slot (that slot's file plus rf4_sys.sav) into the Download folder. */
+    static void exportNow(Activity a) {
+        File dir = Settings.saveDir(a);
+        List<Integer> sl = slots(a);
+        if (sl.isEmpty()) { GameFiles.say(a, L.t("There are no saves to export yet.", "Belum ada save untuk diekspor.")); return; }
+        File sys = new File(dir, "rf4_sys.sav");
+        if (!sys.isFile() || sys.length() == 0) {
+            GameFiles.say(a, L.t("rf4_sys.sav is missing, so the saves cannot be packed. Make a save in the game once.", "rf4_sys.sav tidak ada, jadi save tidak bisa dikemas. Simpan game sekali dulu."));
+            return;
+        }
+        File outDir = new File(Environment.getExternalStorageDirectory(), "Download");
+        String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        StringBuilder names = new StringBuilder();
         int n = 0;
-        File[] fs = Settings.saveDir(a).listFiles();
-        try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(a.getContentResolver().openOutputStream(u)))) {
-            if (fs != null) for (File f : fs) if (f.getName().matches(SAVE_NAME)) {
-                z.putNextEntry(new ZipEntry(f.getName()));
-                try (InputStream i = new FileInputStream(f)) { copy(i, z); }
-                z.closeEntry();
+        try {
+            for (int k : sl) {
+                File slot = new File(dir, slotFile(k));
+                File zip = new File(outDir, "rf4s-save-s" + String.format(Locale.ROOT, "%02d", k) + "-" + ts + ".zip");
+                try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zip)))) {
+                    put(z, slot, slotFile(k));
+                    put(z, sys, "rf4_sys.sav");
+                }
                 n++;
+                if (names.length() > 0) names.append("\n");
+                names.append(zip.getName());
             }
         } catch (Exception e) {
             GameFiles.say(a, L.t("Export failed: ", "Ekspor gagal: ") + e.getMessage());
             return;
         }
-        GameFiles.say(a, n == 0 ? L.t("There are no saves yet, so the zip is empty.", "Belum ada save, jadi zip-nya kosong.")
-            : L.t("Exported ", "Berhasil ekspor ") + n + L.t(n == 1 ? " file (every save slot and the system file)." : " files (every save slot and the system file).", " file (semua slot save dan file sistem)."));
+        GameFiles.say(a, L.t("Exported ", "Berhasil ekspor ") + n
+            + L.t(n == 1 ? " zip into Download (one per save slot, each with rf4_sys.sav):" : " zips into Download (one per save slot, each with rf4_sys.sav):",
+                " zip ke Download (satu per slot save, masing-masing dengan rf4_sys.sav):") + "\n" + names);
     }
+
+    private static void put(ZipOutputStream z, File f, String name) throws IOException {
+        z.putNextEntry(new ZipEntry(name));
+        try (InputStream i = new FileInputStream(f)) { copy(i, z); }
+        z.closeEntry();
+    }
+
     private static void copy(InputStream i, OutputStream o) throws IOException {
         byte[] b = new byte[65536];
         for (int k; (k = i.read(b)) > 0; ) o.write(b, 0, k);

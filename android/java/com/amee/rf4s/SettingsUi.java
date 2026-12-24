@@ -39,6 +39,10 @@ final class SettingsUi {
         void onExportLog();
         /** pick a mod .zip file and install it */
         void onPickModZip();
+        /** save the app settings (controls, screen layout, theme, ...) to a file in Download */
+        void onExportSettings();
+        /** pick an app settings file and restore it */
+        void onImportSettings();
     }
 
     private static final int PAGE_MAIN = 0, PAGE_CHEATS = 1;
@@ -140,15 +144,16 @@ final class SettingsUi {
         });
         col.addView(keepRow.view);
         col.addView(Ui.sectionLabel(a, L.t("Saves", "Save")));
-        col.addView(Ui.actionRow(a, GameFiles.saveStatus(a), null, null));
-        col.addView(Ui.actionRow(a, L.t("Import saves (.zip or .sav)", "Impor save (.zip atau .sav)"),
-            L.t("Pick a zip holding rf4_s00.sav, rf4_s01.sav, rf4_sys.sav ... or several .sav files at once (one file per slot). Same names are replaced, old ones kept as .bak, other slots stay",
-                "Pilih zip berisi rf4_s00.sav, rf4_s01.sav, rf4_sys.sav ... atau beberapa file .sav sekaligus (satu file per slot). Nama sama diganti, yang lama jadi .bak, slot lain tetap"),
+        col.addView(Ui.actionRow(a, Saves.status(a), null, null));
+        col.addView(Ui.actionRow(a, L.t("Import saves from a .zip", "Impor save dari .zip"),
+            L.t("A zip with the slot file(s) (rf4_s00.sav, rf4_s01.sav, ...) and rf4_sys.sav. If the slot is used: cancel, overwrite, or save to the next empty slot",
+                "Zip berisi file slot (rf4_s00.sav, rf4_s01.sav, ...) dan rf4_sys.sav. Jika slot terisi: batal, timpa, atau simpan ke slot kosong berikutnya"),
             v -> {
                 if (!GameFiles.hasFiles()) GameFiles.askFiles(a); else host.onImportSaves();
             }));
-        col.addView(Ui.actionRow(a, L.t("Export saves to a zip", "Ekspor save ke zip"),
-            L.t("Every slot file plus the system file into one zip (backup or move to your PC)", "Semua file slot plus file sistem ke satu zip (backup atau pindahkan ke PC)"),
+        col.addView(Ui.actionRow(a, L.t("Export saves to Download (.zip)", "Ekspor save ke Download (.zip)"),
+            L.t("One zip per save slot (slot file + rf4_sys.sav), so slots can be kept apart", 
+                "Satu zip per slot save (file slot + rf4_sys.sav), jadi tiap slot terpisah"),
             v -> host.onExportSaves()));
 
         // controls
@@ -195,11 +200,26 @@ final class SettingsUi {
         // mods
         col.addView(Ui.sectionLabel(a, L.t("Mods", "Mod")));
         java.util.List<Mods.Mod> mods = Mods.list(a);
+        if (host.inGame() && Mods.pending(a)) {
+            LinearLayout pc = Ui.card(a);
+            pc.addView(Ui.medium(a, L.t("Mod changes wait for a restart", "Perubahan mod menunggu restart"), 15, Ui.TEXT));
+            TextView ps = Ui.text(a, L.t("The running game still uses the mods from the last start. Restart to keep these changes, or cancel them.",
+                "Game yang sedang jalan masih memakai mod dari start terakhir. Restart untuk menyimpan perubahan ini, atau batalkan."), 13, Ui.DIM);
+            ps.setPadding(0, Ui.dp(a, 4), 0, 0);
+            ps.setLineSpacing(0, 1.15f);
+            pc.addView(ps);
+            LinearLayout pb = new LinearLayout(a);
+            pb.setOrientation(LinearLayout.HORIZONTAL);
+            pb.addView(Ui.rowButton(a, L.t("Restart game", "Mulai ulang game"), true, v -> host.onRestartGame()));
+            pb.addView(Ui.rowButton(a, L.t("Cancel changes", "Batalkan perubahan"), false, v -> { Mods.cancelPending(a); host.onRebuild(); }));
+            pc.addView(pb);
+            col.addView(pc);
+        }
         if (mods.isEmpty()) col.addView(Ui.note(a, L.t("No mods installed yet. Install one from a .zip file, for example from Nexus Mods or a translation.",
             "Belum ada mod terpasang. Pasang dari file .zip, misalnya dari Nexus Mods atau terjemahan.")));
         for (int i = 0; i < mods.size(); i++) {
             final Mods.Mod m = mods.get(i);
-            final int pos = i;
+            final int pos = i, count = mods.size();
             LinearLayout card = Ui.card(a);
             LinearLayout head = new LinearLayout(a);
             head.setOrientation(LinearLayout.HORIZONTAL);
@@ -211,35 +231,27 @@ final class SettingsUi {
             sub.setPadding(0, Ui.dp(a, 3), 0, 0);
             tx.addView(sub);
             head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-            final boolean[] quiet = {false};
             final Switch[] sw = {Ui.makeSwitch(a, m.enabled, null)};
             sw[0].setOnCheckedChangeListener((b, checked) -> {
-                if (quiet[0] || checked == m.enabled) return;
+                if (checked == m.enabled) return;
                 Mods.setEnabled(a, m.id, checked);
-                if (host.inGame()) {
-                    confirmRestart(L.t("Turning a mod on or off needs a new start of the game.",
-                        "Mengaktifkan atau mematikan mod perlu memulai ulang game."), () -> {
-                            Mods.setEnabled(a, m.id, m.enabled);
-                            quiet[0] = true;
-                            sw[0].setChecked(m.enabled);
-                            quiet[0] = false;
-                        });
-                }
+                if (host.inGame()) host.onRebuild();  // the pending card above the list offers restart or cancel
             });
             head.addView(sw[0]);
             card.addView(head);
             LinearLayout btns = new LinearLayout(a);
             btns.setOrientation(LinearLayout.HORIZONTAL);
-            if (pos > 0) btns.addView(Ui.rowButton(a, L.t("Move to top", "Pindah ke atas"), false, v -> moveModToTop(m)));
             btns.addView(Ui.rowButton(a, L.t("Remove", "Hapus"), false, v -> askRemoveMod(m)));
+            if (pos < count - 1) btns.addView(Ui.rowButton(a, "▼", false, v -> moveMod(m, 1)));
+            if (pos > 0) btns.addView(Ui.rowButton(a, "▲", false, v -> moveMod(m, -1)));
             card.addView(btns);
             col.addView(card);
         }
         col.addView(Ui.actionRow(a, L.t("Install mod from .zip", "Pasang mod dari .zip"),
             L.t("Pick a mod archive (Nexus Mods, translations, ...)", "Pilih arsip mod (Nexus Mods, terjemahan, ...)"),
             v -> chooseModZip()));
-        col.addView(Ui.note(a, L.t("A mod is laid over the game files without changing them and is on as soon as it is installed. When two mods carry the same file, the one higher in this list wins: move an important mod to the top so a newer mod cannot cover it. Changing mods needs a new start of the game.",
-            "Mod dipasang di atas file game tanpa mengubahnya dan langsung aktif setelah dipasang. Jika dua mod punya file yang sama, mod yang lebih atas di daftar ini yang dipakai: pindahkan mod penting ke atas agar tidak tertimpa mod baru. Mengubah mod perlu memulai ulang game.")));
+        col.addView(Ui.note(a, L.t("A mod is laid over the game files without changing them and is on as soon as it is installed. When two mods carry the same file, the one higher in this list wins: use ▲ and ▼ to move a mod up or down. In game the changes wait for a restart: the card above the list offers Restart game (keep changes) or Cancel changes.",
+            "Mod dipasang di atas file game tanpa mengubahnya dan langsung aktif setelah dipasang. Jika dua mod punya file yang sama, mod yang lebih atas di daftar ini yang dipakai: pakai ▲ dan ▼ untuk menggeser mod. Di dalam game perubahannya menunggu restart: kartu di atas daftar menawarkan Mulai ulang game (simpan perubahan) atau Batalkan perubahan.")));
 
         // cheats
         col.addView(Ui.sectionLabel(a, L.t("Cheats", "Cheat")));
@@ -247,6 +259,16 @@ final class SettingsUi {
             L.t("Cheats the game starts with", "Cheat yang dipakai saat game mulai"),
             Cheats.count(set) == 0 ? L.t("Off", "Nonaktif") : Cheats.count(set) + L.t(" on", " aktif"),
             v -> { cheatSnapshot = Cheats.chosen(set); show(PAGE_CHEATS); }).view);
+        // app settings backup
+        col.addView(Ui.sectionLabel(a, L.t("App settings backup", "Cadangan setelan aplikasi")));
+        col.addView(Ui.actionRow(a, L.t("Export app settings", "Ekspor setelan aplikasi"),
+            L.t("Controls, screen layout, theme and other app settings into Download/rf4s-settings-<date>.txt",
+                "Kontrol, tata letak layar, tema dan setelan aplikasi lain ke Download/rf4s-settings-<tanggal>.txt"),
+            v -> host.onExportSettings()));
+        col.addView(Ui.actionRow(a, L.t("Import app settings", "Impor setelan aplikasi"),
+            L.t("Pick a settings file to restore controls, screen layout, theme and more (the game source stays as it is)",
+                "Pilih file setelan untuk memulihkan kontrol, tata letak layar, tema dan lainnya (sumber game tetap)"),
+            v -> host.onImportSettings()));
         // log
         col.addView(Ui.sectionLabel(a, L.t("Log", "Log")));
         col.addView(Ui.actionRow(a, L.t("Export log", "Ekspor log"),
@@ -255,7 +277,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.9.9 · Rune Factory 4 Special Android port", "Versi aplikasi 0.9.9 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.0 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.0 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
@@ -321,27 +343,22 @@ final class SettingsUi {
     }
 
     /** Puts a mod first in the list so its files win over every mod below it. */
-    private void moveModToTop(final Mods.Mod m) {
-        final java.util.List<String> before = Mods.order(a);
-        Mods.moveToTop(a, m.id);
-        if (host.inGame()) {
-            confirmRestart(L.t("Changing the mod order needs a new start of the game.", "Mengubah urutan mod perlu memulai ulang game."), () -> {
-                Mods.setOrder(a, before);
-                host.onRebuild();
-            });
-        } else {
-            host.onRebuild();
-        }
+
+    /** Moves a mod up (-1) or down (+1); the list is drawn again, in game the change waits for the restart card. */
+    private void moveMod(final Mods.Mod m, int delta) {
+        Mods.move(a, m.id, delta);
+        host.onRebuild();
     }
 
     private void askRemoveMod(final Mods.Mod m) {
         Ui.dialog(a, L.t("Remove this mod?", "Hapus mod ini?"),
-            m.name + "\n\n" + L.t("Its files are removed from the app. The game files are not touched.",
-                "File mod dihapus dari aplikasi. File game tidak disentuh."),
+            m.name + "\n\n" + L.t(host.inGame() ? "Its files are removed from the app when the game restarts (Cancel changes in the mod list brings them back until then). The game files are not touched."
+                    : "Its files are removed from the app. The game files are not touched.",
+                host.inGame() ? "File mod dihapus dari aplikasi saat game di-restart (Batalkan perubahan di daftar mod mengembalikannya sampai saat itu). File game tidak disentuh."
+                    : "File mod dihapus dari aplikasi. File game tidak disentuh."),
             L.t("Remove", "Hapus"), () -> {
-                Mods.remove(a, m.id);
-                if (host.inGame()) confirmRestart(L.t("Removing a mod needs a new start of the game.", "Menghapus mod perlu memulai ulang game."), () -> host.onRebuild());
-                else host.onRebuild();
+                Mods.remove(a, m.id, host.inGame());
+                host.onRebuild();
             },
             L.t("Cancel", "Batal"), null);
     }

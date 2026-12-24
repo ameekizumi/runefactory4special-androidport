@@ -97,6 +97,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
         // enabled mods are laid over the game through a folder of links that adds them under Bundle/00_mods
+        Mods.beginGame(this);  // remembers the mod state this game starts with (changes in game wait for a restart)
         long t0 = System.currentTimeMillis();
         boolean image = GameFiles.isImage(set.game());
         String gameDir = image ? set.game() : Mods.shadowGameDir(this, set.game());
@@ -463,13 +464,16 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (Saves.handleResult(this, req, res, d, null, this::restartGame)) return;
+        if (SettingsBackup.handleResult(this, req, res, d, () -> {
+            Ui.dialog(this, L.t("Restart the game?", "Mulai ulang game?"),
+                L.t("App settings imported. Restart now so all of them apply?", "Setelan aplikasi diimpor. Mulai ulang sekarang supaya semuanya berlaku?"),
+                L.t("Restart now", "Mulai ulang"), this::restartGame,
+                L.t("Later", "Nanti"), () -> { set.load(); onRebuild(); });
+        })) return;
         if (LogExport.handleResult(this, req, res, d)) return;
         if (ModInstall.handleResult(this, req, res, d, (ok, msg) -> {
-            if (!ok) { GameFiles.say(this, msg); return; }
-            Ui.dialog(this, L.t("Restart the game?", "Mulai ulang game?"),
-                msg + "\n\n" + L.t("The mod is on from the next start of the game. Restart now?", "Mod aktif mulai start game berikutnya. Mulai ulang sekarang?"),
-                L.t("Restart now", "Mulai ulang"), this::restartGame,
-                L.t("Later", "Nanti"), () -> { if (settingsUi != null) settingsUi.refresh(); });
+            GameFiles.say(this, msg);
+            if (ok) hostModsChanged();
         })) return;
         if (req != PICK_GAME && req != PICK_IMAGE) return;
         if (res != RESULT_OK || d == null || d.getData() == null) return;
@@ -598,7 +602,12 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onStartGame() { }
     @Override public void onChooseGame() { pickGame(); }
     @Override public void onImportSaves() { Saves.pickImport(this); }
-    @Override public void onExportSaves() { Saves.pickExport(this); }
+    @Override public void onExportSaves() { Saves.exportNow(this); }
+    /** Redraws the settings screen that is open over the game (after a mod was installed). */
+    private void hostModsChanged() {
+        if (settingsOverlay != null) onRebuild();
+        else if (settingsUi != null) settingsUi.refresh();
+    }
     @Override public void onMessage(String s) { }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
     @Override public void onScreenMapEdit() {
@@ -608,6 +617,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onChooseGameImage() { pickGameImage(); }
     @Override public void onExportLog() { LogExport.exportNow(this); }
     @Override public void onPickModZip() { ModInstall.pick(this); }
+    @Override public void onExportSettings() { SettingsBackup.exportNow(this); }
+    @Override public void onImportSettings() { SettingsBackup.pickImport(this); }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;

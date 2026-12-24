@@ -67,6 +67,11 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (Saves.handleResult(this, req, res, d, () -> { if (ui != null) ui.refresh(); })) return;
+        if (SettingsBackup.handleResult(this, req, res, d, () -> {
+            set.load();
+            rebuildUi();
+            GameFiles.say(this, L.t("App settings imported.", "Setelan aplikasi diimpor."));
+        })) return;
         if (LogExport.handleResult(this, req, res, d)) return;
         if (ModInstall.handleResult(this, req, res, d, (ok, msg) -> {
             GameFiles.say(this, msg + (ok ? "\n\n" + L.t("Restart the game to use the mod.", "Mulai ulang game untuk memakai mod ini.") : ""));
@@ -144,11 +149,13 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onStartGame() { startGame(); }
     @Override public void onChooseGame() { pickGame(); }
     @Override public void onImportSaves() { Saves.pickImport(this); }
-    @Override public void onExportSaves() { Saves.pickExport(this); }
+    @Override public void onExportSaves() { Saves.exportNow(this); }
     @Override public void onMessage(String s) { GameFiles.say(this, s); }
     @Override public void onExportGameTexts() { TextDump.export(this, set.game(), null); }
     @Override public void onScreenMapEdit() { }
     @Override public void onChooseGameImage() { pickGameImage(); }
     @Override public void onExportLog() { LogExport.exportNow(this); }
     @Override public void onPickModZip() { ModInstall.pick(this); }
+    @Override public void onExportSettings() { SettingsBackup.exportNow(this); }
+    @Override public void onImportSettings() { SettingsBackup.pickImport(this); }
 }

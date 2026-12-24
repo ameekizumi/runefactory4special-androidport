@@ -13,11 +13,13 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -72,6 +74,16 @@ final class Mods {
         List<String> o = order(c);
         o.remove(id);
         o.add(0, id);
+        setOrder(c, o);
+    }
+
+    /** Moves a mod one step up (delta -1) or down (delta +1) in the priority list. */
+    static void move(Context c, String id, int delta) {
+        List<String> o = order(c);
+        int i = o.indexOf(id), j = i + delta;
+        if (i < 0 || j < 0 || j >= o.size()) return;
+        o.remove(i);
+        o.add(j, id);
         setOrder(c, o);
     }
 
@@ -243,12 +255,77 @@ final class Mods {
         return new String[]{dir.getName(), title, String.valueOf(count)};
     }
 
-    static void remove(Context c, String id) {
-        deleteTree(new File(modsDir(c), id));
+    static void remove(Context c, String id) { remove(c, id, false); }
+
+    /**
+     * Removes a mod. With keepForUndo (while the game is running) its folder is moved aside instead of deleted, so
+     * "cancel changes" can bring it back until the game is restarted.
+     */
+    static void remove(Context c, String id, boolean keepForUndo) {
+        File d = new File(modsDir(c), id);
+        if (keepForUndo && d.isDirectory()) {
+            File t = new File(trashDir(c), id);
+            deleteTree(t);
+            if (!d.renameTo(t)) deleteTree(d);
+        } else {
+            deleteTree(d);
+        }
         Settings s = new Settings(c);
         s.remove("mod." + id);
         List<String> o = order(c);
         if (o.remove(id)) setOrder(c, o);
+    }
+
+    private static File trashDir(Context c) { File d = new File(c.getFilesDir(), "mods_trash"); d.mkdirs(); return d; }
+
+    private static Set<String> installedIds(Context c) {
+        Set<String> out = new HashSet<>();
+        File[] dirs = modsDir(c).listFiles();
+        if (dirs != null) for (File d : dirs) if (d.isDirectory() && !d.getName().startsWith(".")) out.add(d.getName());
+        return out;
+    }
+
+    // ---- changes made while the game runs wait for the next start; they can also be cancelled (see SettingsUi)
+    private static List<String> snapOrder;
+    private static Set<String> snapInstalled;
+    private static Map<String, String> snapEnabled;
+
+    /** Called when the game starts: remembers the mod state the running game uses and drops trashed mods of a past run. */
+    static synchronized void beginGame(Context c) {
+        snapOrder = order(c);
+        snapInstalled = installedIds(c);
+        snapEnabled = new HashMap<>();
+        Settings s = new Settings(c);
+        for (String id : snapInstalled) snapEnabled.put(id, s.get("mod." + id, "on"));
+        deleteTree(new File(c.getFilesDir(), "mods_trash"));
+    }
+
+    /** True when the installed mods, their on/off state or their order differ from what the running game started with. */
+    static synchronized boolean pending(Context c) {
+        if (snapOrder == null) return false;
+        if (!order(c).equals(snapOrder)) return true;
+        if (!installedIds(c).equals(snapInstalled)) return true;
+        Settings s = new Settings(c);
+        for (String id : snapInstalled) if (!s.get("mod." + id, "on").equals(snapEnabled.get(id))) return true;
+        return false;
+    }
+
+    /** Puts the mods back the way they were when the game started: new mods removed, removed mods restored, order and switches reset. */
+    static synchronized void cancelPending(Context c) {
+        if (snapOrder == null) return;
+        for (String id : installedIds(c)) if (!snapInstalled.contains(id)) deleteTree(new File(modsDir(c), id));
+        File tr = new File(c.getFilesDir(), "mods_trash");
+        for (String id : snapInstalled) {
+            File d = new File(modsDir(c), id), t = new File(tr, id);
+            if (!d.exists() && t.isDirectory()) { d.getParentFile().mkdirs(); t.renameTo(d); }
+        }
+        deleteTree(tr);
+        Settings s = new Settings(c);
+        for (Map.Entry<String, String> e : snapEnabled.entrySet()) s.set("mod." + e.getKey(), e.getValue());
+        List<String> o = new ArrayList<>();
+        for (String id : snapOrder) if (new File(modsDir(c), id).isDirectory()) o.add(id);
+        for (String id : installedIds(c)) if (!o.contains(id)) o.add(id);
+        setOrder(c, o);
     }
 
     private static String slug(String s) {

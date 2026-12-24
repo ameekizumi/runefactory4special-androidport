@@ -66,22 +66,6 @@ final class GameFiles {
         return null;
     }
 
-    static int[] saveCount(Context c) {
-        int n = 0;
-        boolean sys = false;
-        File[] fs = Settings.saveDir(c).listFiles();
-        if (fs != null) for (File f : fs) if (f.length() > 0 && f.getName().matches("(?i)rf4_(s\\d\\d|sys)\\.sav")) {
-            if (f.getName().toLowerCase(Locale.ROOT).contains("sys")) sys = true; else n++;
-        }
-        return new int[]{n, sys ? 1 : 0};
-    }
-    static String saveStatus(Context c) {
-        int[] s = saveCount(c);
-        if (s[0] > 0) return L.t("Saves loaded: " + s[0] + (s[0] == 1 ? " slot" : " slots"), "Save dimuat: " + s[0] + " slot");
-        return s[1] == 1 ? L.t("No saved games yet (only game settings)", "Belum ada save (baru pengaturan game)")
-            : L.t("No saves yet", "Belum ada save");
-    }
-
     /** Opens the Android page for file access when it is still missing; true when it was missing. */
     static boolean askFiles(Activity a) {
         if (hasFiles()) return false;
