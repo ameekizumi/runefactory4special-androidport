@@ -398,7 +398,7 @@ static const char* GLAPI_ esGetString(U n) {
   return p(n);
 }
 // Called from Java (nativeSetRenderScale): 40..100 percent.
-void esSetRenderScale(int percent) {
+extern "C" void esSetRenderScale(int percent) {
   if (percent > 100) percent = 100;
   if (percent < 40) percent = 40;
   float s = percent / 100.0f;
@@ -409,9 +409,9 @@ void esSetRenderScale(int percent) {
   rlog("render scale set to %d%%", percent);
 }
 // Called when the GL context was bound to the window again: the offscreen target has to be made anew.
-void esResetRenderTarget() { esDestroyScaleTarget(); g_scaleDirty = true; C.vpKnown = false; C.scKnown = false; }
+extern "C" void esResetRenderTarget() { esDestroyScaleTarget(); g_scaleDirty = true; C.vpKnown = false; C.scKnown = false; }
 // Called right before the window is swapped: stretches the offscreen picture over the window when scaling is on.
-void esPresentScaled(int drawableW, int drawableH) {
+extern "C" void esPresentScaled(int drawableW, int drawableH) {
   if (drawableW <= 0 || drawableH <= 0) return;
   if (drawableW != g_baseW || drawableH != g_baseH) { g_baseW = drawableW; g_baseH = drawableH; g_scaleDirty = true; }
   if (g_outScale >= 0.999f) return;

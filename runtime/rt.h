@@ -84,5 +84,11 @@ void cheat_tick();
 bool cheat_show();
 void cheat_set(int id, int v);
 void cheat_start(const char* list);
+// rt_es.cpp: offscreen render target for the render resolution setting (also called from Java through JNI)
+extern "C" {
+void esSetRenderScale(int percent);
+void esResetRenderTarget();
+void esPresentScaled(int drawableW, int drawableH);
+}
 int cheat_get(int id);
 i64 cheat_clock(i64 t);

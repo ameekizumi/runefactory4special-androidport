@@ -314,7 +314,7 @@ void reg_gfx() {
     return r;
   });
   DEF("SDL_GL_CreateContext", [](SDL_Window* w) { void* c = SDL_GL_CreateContext(w); g_glCtx = c; rlog("SDL_GL_CreateContext %p %s", c, c ? "" : SDL_GetError()); return c; });
-  DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w); if (cheat_show()) { extern void esPresentScaled(int, int); if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); } SDL_GL_SwapWindow(w); } });
+  DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w); if (cheat_show()) { if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); } SDL_GL_SwapWindow(w); } });
 #ifdef __ANDROID__
   DEF("SDL_SetWindowFullscreen", [](SDL_Window*, u32) { return 0; });
 #else
