@@ -38,6 +38,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativeSetLayout(boolean nintendo);
     static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePauseGame(boolean paused);
+    static native void nativeSetRenderScale(int percent);  // render resolution: the game draws into an offscreen buffer of percent% and it is stretched at swap time
     static native void nativeAppState(int state);  // bit 0 started, bit 1 surface ready, bit 2 window focus
     static native void nativeOnBackground();  // trims the file image caches while the app is away
     static native float nativeFps();
@@ -184,20 +185,19 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         float rx = r != null ? r[0] : def[0], ry = r != null ? r[1] : def[1], rw = r != null ? r[2] : def[2];
         float[] px = ScreenMapEditor.gamePixels(rx, ry, rw, W, H);
         gamePx = Math.round(px[0]); gamePy = Math.round(px[1]); gamePw = Math.max(1, Math.round(px[2])); gamePh = Math.max(1, Math.round(px[3]));
-        // render resolution: below 100% the game draws into a smaller surface buffer, stretched over the same picture box
-        int rs = set.renderScale();
-        int surfW = Math.max(1, Math.round(gamePw * rs / 100f)), surfH = Math.max(1, Math.round(gamePh * rs / 100f));
+        // the window surface keeps the full picture size: the render resolution is done in GL (offscreen buffer scaled
+        // over the window), so touches and the game's own coordinates stay exact at every scale
         if (mSurface != null) {
             ViewGroup.LayoutParams l = mSurface.getLayoutParams();
             if (l instanceof RelativeLayout.LayoutParams) {
                 RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) l;
-                lp.width = surfW; lp.height = surfH; lp.leftMargin = gamePx; lp.topMargin = gamePy;
+                lp.width = gamePw; lp.height = gamePh; lp.leftMargin = gamePx; lp.topMargin = gamePy;
                 mSurface.setLayoutParams(lp);
             }
             mSurface.setPivotX(0); mSurface.setPivotY(0);
-            mSurface.setScaleX(rs == 100 ? 1f : gamePw / (float) surfW);
-            mSurface.setScaleY(rs == 100 ? 1f : gamePh / (float) surfH);
+            mSurface.setScaleX(1f); mSurface.setScaleY(1f);
         }
+        nativeSetRenderScale(set.renderScale());
         pad.setPortrait(portrait);
         pad.setGameRect(gamePx, gamePy, gamePw, gamePh);
         int dx = 0, dy = 0, dw = 0, dh = 0;
@@ -608,7 +608,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         } else if ("keepalive".equals(key)) {
             startKeepAlive();
         } else if ("render.scale".equals(key)) {
-            ui.post(this::applyLayout);
+            nativeSetRenderScale(set.renderScale());
         }
     }
     @Override public void onRestartGame() { restartGame(); }
@@ -756,6 +756,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         l.addView(Ui.actionRow(this, L.t("Controller layout", "Layout kontrol"), L.t("Move the buttons, change their size", "Geser tombol, ubah ukurannya"), v -> openLayoutPage(sc)));
         l.addView(Ui.actionRow(this, L.t("Game & second screen layout", "Pemetaan layar game & layar kedua"), L.t("Move and resize the game picture and the second screen", "Geser dan ubah ukuran gambar game dan layar kedua"), v -> openScreenMapEditor()));
         l.addView(Ui.sectionLabel(this, L.t("Appearance and more", "Tampilan dan lainnya")));
+        choice(l, L.t("Screen orientation", "Orientasi layar"), "orient", new String[]{"landscape", "portrait"}, new String[]{L.t("Landscape", "Lanskap"), L.t("Portrait", "Potret")});
+        renderScaleSlider(l);
         l.addView(Ui.actionRow(this, L.t("Theme color", "Warna tema"), Theme.label(set), v ->
             Theme.pick(this, set, () -> { Ui.apply(set); ui.post(this::reopenMenu); })));
         l.addView(Ui.actionRow(this, L.t("Cheats for this session", "Cheat untuk sesi ini"), L.t("Money, items and more while playing", "Uang, item, dan lainnya saat bermain"), v -> openCheats(sc)));
@@ -939,8 +941,31 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             showPad();
             showSecond();
             if ("layout".equals(key)) showConnToast(virtualControllerName());
+            if ("orient".equals(key)) {
+                applyOrientation();
+                menuStale = true;
+                ui.postDelayed(() -> { if (menu != null) reopenMenu(); }, 450);
+            }
         });
         l.addView(row.view);
+    }
+    /** Render resolution as a percentage slider (40-100), right in the pause menu: lower means cooler and steadier. */
+    private void renderScaleSlider(LinearLayout l) {
+        LinearLayout card = Ui.card(this);
+        TextView t = Ui.medium(this, L.t("Render resolution: ", "Resolusi render: ") + set.renderScale() + "%", 15, Ui.TEXT);
+        card.addView(t);
+        SeekBar s = Ui.seekBar(this, 12, (set.renderScale() - 40) / 5);  // 40% to 100% in steps of 5
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
+                int pct = 40 + v * 5;
+                t.setText(L.t("Render resolution: ", "Resolusi render: ") + pct + "%");
+                if (user) { set.set("render.scale", "" + pct); nativeSetRenderScale(pct); }
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        card.addView(s, new LinearLayout.LayoutParams(-1, -2));
+        l.addView(card);
     }
     private void opacity(LinearLayout l, View dim) {
         LinearLayout card = Ui.card(this);

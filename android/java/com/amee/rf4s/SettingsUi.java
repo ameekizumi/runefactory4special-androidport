@@ -8,6 +8,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.util.Arrays;
@@ -210,10 +211,10 @@ final class SettingsUi {
         choiceControl(col, L.t("Screen orientation", "Orientasi layar"),
             L.t("Portrait puts the second screen under the game", "Mode potret menaruh layar kedua di bawah game"),
             "orient", new String[]{"landscape", "portrait"}, new String[]{L.t("Landscape", "Lanskap"), L.t("Portrait", "Potret")});
-        choiceControl(col, L.t("Render resolution", "Resolusi render"),
-            L.t("Lower draws at a smaller size and stretches it: cooler phone, steadier frames when warm",
-                "Lebih rendah menggambar di ukuran lebih kecil lalu diregangkan: HP lebih dingin, frame lebih stabil saat panas"),
-            "render.scale", new String[]{"100", "75", "50"}, new String[]{"100%", "75%", "50%"});
+        sliderControl(col, L.t("Render resolution", "Resolusi render"),
+            L.t("Lower draws at a smaller size and stretches it over the picture: cooler phone, steadier frames when warm",
+                "Lebih rendah menggambar di ukuran lebih kecil lalu diregangkan ke seluruh gambar: HP lebih dingin, frame lebih stabil saat panas"),
+            "render.scale", 40, 100, 5);
         col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
             Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
         col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
@@ -302,7 +303,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.4 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.4 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.5 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.5 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
@@ -398,6 +399,38 @@ final class SettingsUi {
             host.onSetting(key);
         });
         col.addView(row.view);
+    }
+    /** A percentage setting as a slider row (card with a title and a SeekBar), saved and applied while dragging. */
+    private void sliderControl(LinearLayout col, String title, String sub, String key, int min, int max, int step) {
+        LinearLayout card = Ui.card(a);
+        int cur = 100;
+        try { cur = Integer.parseInt(set.get(key, "100").trim()); } catch (NumberFormatException ignored) { }
+        cur = Math.max(min, Math.min(max, cur));
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        TextView t = Ui.medium(a, title, 16, Ui.TEXT);
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView v = Ui.medium(a, cur + "%", 15, Ui.GREEN);
+        head.addView(v);
+        card.addView(head);
+        if (sub != null) {
+            TextView s = Ui.text(a, sub, 13, Ui.DIM);
+            s.setPadding(0, Ui.dp(a, 4), 0, 0);
+            s.setLineSpacing(0, 1.15f);
+            card.addView(s);
+        }
+        SeekBar sb = Ui.seekBar(a, (max - min) / step, (cur - min) / step);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
+                int pct = min + p * step;
+                v.setText(pct + "%");
+                if (user) { set.set(key, "" + pct); host.onSetting(key); }
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        card.addView(sb, new LinearLayout.LayoutParams(-1, -2));
+        col.addView(card);
     }
 
     // ---- cheats page

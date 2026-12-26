@@ -73,6 +73,7 @@ static bool bindContextAgain() {
   if (s < 0 || (s & 1) == 0 || (s & 2) == 0 || !g_glCtx || !g_sdlWindow) return false;
   if (SDL_GL_MakeCurrent(g_sdlWindow, g_glCtx) != 0 || SDL_GL_GetCurrentContext() != g_glCtx) return false;
   g_ctxReleased = false;
+  { extern void esResetRenderTarget(); esResetRenderTarget(); }  // the offscreen render target (render scale) is made anew
   rlog("android: GL context bound to the window again (%p)", g_glCtx);
   return true;
 }
@@ -196,6 +197,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JN
   g_touchButtons = (u32)b; int a[6] = {lx, ly, rx, ry, lt, rt}; for (int i = 0; i < 6; i++) g_touchAxis[i] = a[i];
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetRenderScale(JNIEnv*, jclass, jint pct) { extern void esSetRenderScale(int); esSetRenderScale(pct); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeOnBackground(JNIEnv*, jclass) { sqfs::trim(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }

@@ -4,6 +4,7 @@
 #include <SDL.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <regex>
@@ -213,19 +214,121 @@ static void GLAPI_ esDepthFunc(U f) { GLP(void, "glDepthFunc", (U)); if (C.depth
 static void GLAPI_ esCullFace(U m) { GLP(void, "glCullFace", (U)); if (C.cullFace == m) return; C.cullFace = m; p(m); }
 static void GLAPI_ esFrontFace(U m) { GLP(void, "glFrontFace", (U)); if (C.frontFace == m) return; C.frontFace = m; p(m); }
 static void GLAPI_ esColorMask(u8 r, u8 g, u8 b, u8 a) { GLP(void, "glColorMask", (u8, u8, u8, u8)); if (C.colorMask[0] == r && C.colorMask[1] == g && C.colorMask[2] == b && C.colorMask[3] == a) return; C.colorMask[0] = r; C.colorMask[1] = g; C.colorMask[2] = b; C.colorMask[3] = a; p(r, g, b, a); }
-static void GLAPI_ esBindFramebuffer(U target, U fb) { GLP(void, "glBindFramebuffer", (U, U));
+// ---- render scale: with a scale below 100% the game still computes with full window coordinates, but draws into an
+// offscreen framebuffer of drawable*scale and the picture is stretched over the window at swap time. The window
+// surface keeps its real size, so touches, the SDL window size and the game's own geometry stay exact.
+static float g_outScale = 1.0f;
+static U g_scaleFbo = 0, g_scaleTex = 0, g_scaleRb = 0;
+static int g_scaleW = 0, g_scaleH = 0, g_baseW = 0, g_baseH = 0;
+static bool g_scaleDirty = true;
+struct ScaleGL {
+  void (GLAPI_* BindFramebuffer)(U, U) = nullptr;
+  void (GLAPI_* BlitFramebuffer)(I, I, I, I, I, I, I, I, U, U) = nullptr;
+  U (GLAPI_* CheckFramebufferStatus)(U) = nullptr;
+  void (GLAPI_* Clear)(U) = nullptr;
+  void (GLAPI_* ClearColor)(float, float, float, float) = nullptr;
+  void (GLAPI_* DeleteFramebuffers)(I, const U*) = nullptr;
+  void (GLAPI_* DeleteRenderbuffers)(I, const U*) = nullptr;
+  void (GLAPI_* DeleteTextures)(I, const U*) = nullptr;
+  void (GLAPI_* FramebufferRenderbuffer)(U, U, U, U) = nullptr;
+  void (GLAPI_* FramebufferTexture2D)(U, U, U, U, I) = nullptr;
+  void (GLAPI_* GenFramebuffers)(I, U*) = nullptr;
+  void (GLAPI_* GenRenderbuffers)(I, U*) = nullptr;
+  void (GLAPI_* GenTextures)(I, U*) = nullptr;
+  void (GLAPI_* RenderbufferStorage)(U, U, I, I) = nullptr;
+  void (GLAPI_* BindRenderbuffer)(U, U) = nullptr;
+  void (GLAPI_* BindTexture)(U, U) = nullptr;
+  void (GLAPI_* TexImage2D)(U, I, I, I, I, I, U, U, const void*) = nullptr;
+  void (GLAPI_* TexParameteri)(U, U, I) = nullptr;
+  void (GLAPI_* Viewport)(I, I, I, I) = nullptr;
+  bool ok = false;
+  ScaleGL() {
+    auto L = [](const char* n) { return (void*)SDL_GL_GetProcAddress(n); };
+    BindFramebuffer = (decltype(BindFramebuffer))L("glBindFramebuffer"); BlitFramebuffer = (decltype(BlitFramebuffer))L("glBlitFramebuffer");
+    CheckFramebufferStatus = (decltype(CheckFramebufferStatus))L("glCheckFramebufferStatus"); Clear = (decltype(Clear))L("glClear"); ClearColor = (decltype(ClearColor))L("glClearColor");
+    DeleteFramebuffers = (decltype(DeleteFramebuffers))L("glDeleteFramebuffers"); DeleteRenderbuffers = (decltype(DeleteRenderbuffers))L("glDeleteRenderbuffers"); DeleteTextures = (decltype(DeleteTextures))L("glDeleteTextures");
+    FramebufferRenderbuffer = (decltype(FramebufferRenderbuffer))L("glFramebufferRenderbuffer"); FramebufferTexture2D = (decltype(FramebufferTexture2D))L("glFramebufferTexture2D");
+    GenFramebuffers = (decltype(GenFramebuffers))L("glGenFramebuffers"); GenRenderbuffers = (decltype(GenRenderbuffers))L("glGenRenderbuffers"); GenTextures = (decltype(GenTextures))L("glGenTextures");
+    RenderbufferStorage = (decltype(RenderbufferStorage))L("glRenderbufferStorage"); BindRenderbuffer = (decltype(BindRenderbuffer))L("glBindRenderbuffer"); BindTexture = (decltype(BindTexture))L("glBindTexture");
+    TexImage2D = (decltype(TexImage2D))L("glTexImage2D"); TexParameteri = (decltype(TexParameteri))L("glTexParameteri"); Viewport = (decltype(Viewport))L("glViewport");
+    ok = BindFramebuffer && BlitFramebuffer && CheckFramebufferStatus && Clear && ClearColor && DeleteFramebuffers && DeleteRenderbuffers && DeleteTextures &&
+      FramebufferRenderbuffer && FramebufferTexture2D && GenFramebuffers && GenRenderbuffers && GenTextures && RenderbufferStorage && BindRenderbuffer && BindTexture && TexImage2D && TexParameteri;
+  }
+};
+static ScaleGL& sg() { static ScaleGL g; return g; }
+static void esDestroyScaleTarget() {
+  ScaleGL& s = sg();
+  if (!s.ok) { g_scaleFbo = g_scaleTex = g_scaleRb = 0; return; }
+  if (g_scaleFbo) { s.DeleteFramebuffers(1, &g_scaleFbo); g_scaleFbo = 0; }
+  if (g_scaleTex) { s.DeleteTextures(1, &g_scaleTex); g_scaleTex = 0; }
+  if (g_scaleRb) { s.DeleteRenderbuffers(1, &g_scaleRb); g_scaleRb = 0; }
+  g_scaleW = g_scaleH = 0;
+}
+static bool esCreateScaleTarget(int w, int h) {
+  ScaleGL& s = sg();
+  if (!s.ok) return false;
+  esDestroyScaleTarget();
+  s.GenTextures(1, &g_scaleTex); s.BindTexture(0x0DE1, g_scaleTex);
+  s.TexImage2D(0x0DE1, 0, 0x8058, w, h, 0, 0x1908, 0x1401, nullptr);
+  s.TexParameteri(0x0DE1, 0x2801, 0x2601); s.TexParameteri(0x0DE1, 0x2800, 0x2601);
+  s.TexParameteri(0x0DE1, 0x2802, 0x812F); s.TexParameteri(0x0DE1, 0x2803, 0x812F);
+  s.GenRenderbuffers(1, &g_scaleRb); s.BindRenderbuffer(0x8D41, g_scaleRb);
+  s.RenderbufferStorage(0x8D41, 0x88F0 /* DEPTH24_STENCIL8 */, w, h);
+  s.GenFramebuffers(1, &g_scaleFbo); s.BindFramebuffer(0x8D40, g_scaleFbo);
+  s.FramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, g_scaleTex, 0);
+  s.FramebufferRenderbuffer(0x8D40, 0x8D00, 0x8D41, g_scaleRb);
+  bool complete = s.CheckFramebufferStatus(0x8D40) == 0x8CD5;
+  s.ClearColor(0.f, 0.f, 0.f, 1.f); s.Clear(0x4000 | 0x100 | 0x400);  // black, so a frame without a full clear shows no garbage
+  s.BindFramebuffer(0x8D40, 0);
+  s.BindTexture(0x0DE1, 0);
+  s.BindRenderbuffer(0x8D41, 0);
+  { int u = (int)C.activeTex - 0x84C0; if (u >= 0 && u < UNITS) texByUnit[u][0] = 0; }  // driver state == cache state again
+  if (!complete) { s.DeleteFramebuffers(1, &g_scaleFbo); g_scaleFbo = 0; s.DeleteTextures(1, &g_scaleTex); g_scaleTex = 0; s.DeleteRenderbuffers(1, &g_scaleRb); g_scaleRb = 0; }
+  else { g_scaleW = w; g_scaleH = h; }
+  rlog("render scale: offscreen %dx%d for a %dx%d window%s", w, h, g_baseW, g_baseH, complete ? "" : " (incomplete framebuffer, trying again)");
+  return complete;
+}
+static void esEnsureScaleTarget() {
+  if (g_outScale >= 0.999f) return;
+  if (g_baseW <= 0 || g_baseH <= 0) return;
+  int w = std::max(1, (int)std::lround(g_baseW * g_outScale)), h = std::max(1, (int)std::lround(g_baseH * g_outScale));
+  if (!g_scaleDirty && g_scaleFbo && g_scaleW == w && g_scaleH == h) return;
+  bool existed = g_scaleFbo != 0;
+  bool ok = esCreateScaleTarget(w, h);
+  g_scaleDirty = false;
+  if (!ok) return;
+  // the cache still says "default framebuffer" (logical 0): point the driver back at the scaled target
+  ScaleGL& s = sg();
+  if (C.fbDraw == 0) s.BindFramebuffer(0x8CA9, g_scaleFbo);
+  if (C.fbRead == 0) s.BindFramebuffer(0x8CA8, g_scaleFbo);
+  (void)existed;
+}
+static void GLAPI_ esBindFramebuffer(U target, U fb) {
+  GLP(void, "glBindFramebuffer", (U, U));
   if (target == 0x8D40) { if (C.fbRead == fb && C.fbDraw == fb) return; C.fbRead = C.fbDraw = fb; }
   else if (target == 0x8CA8) { if (C.fbRead == fb) return; C.fbRead = fb; }
   else if (target == 0x8CA9) { if (C.fbDraw == fb) return; C.fbDraw = fb; }
-  p(target, fb);
+  U drv = fb;
+  if (fb == 0 && g_outScale < 0.999f) { esEnsureScaleTarget(); drv = g_scaleFbo; }
+  p(target, drv);
 }
 static void GLAPI_ esViewport(I x, I y, I w, I h) { GLP(void, "glViewport", (I, I, I, I));
+  bool scaled = C.fbDraw == 0 && g_outScale < 0.999f;
+  if (scaled) {
+    if (w > g_baseW) g_baseW = w;
+    if (h > g_baseH) g_baseH = h;
+    esEnsureScaleTarget();
+  }
   if (C.vpKnown && C.vp[0] == x && C.vp[1] == y && C.vp[2] == w && C.vp[3] == h) return;
-  C.vpKnown = true; C.vp[0] = x; C.vp[1] = y; C.vp[2] = w; C.vp[3] = h; p(x, y, w, h);
+  C.vpKnown = true; C.vp[0] = x; C.vp[1] = y; C.vp[2] = w; C.vp[3] = h;
+  if (scaled && g_scaleFbo) p((I)std::lround(x * g_outScale), (I)std::lround(y * g_outScale), std::max(1, (I)std::lround(w * g_outScale)), std::max(1, (I)std::lround(h * g_outScale)));
+  else p(x, y, w, h);
 }
 static void GLAPI_ esScissor(I x, I y, I w, I h) { GLP(void, "glScissor", (I, I, I, I));
   if (C.scKnown && C.sc[0] == x && C.sc[1] == y && C.sc[2] == w && C.sc[3] == h) return;
-  C.scKnown = true; C.sc[0] = x; C.sc[1] = y; C.sc[2] = w; C.sc[3] = h; p(x, y, w, h);
+  C.scKnown = true; C.sc[0] = x; C.sc[1] = y; C.sc[2] = w; C.sc[3] = h;
+  if (C.fbDraw == 0 && g_outScale < 0.999f && g_scaleFbo) p((I)std::lround(x * g_outScale), (I)std::lround(y * g_outScale), std::max(0, (I)std::lround(w * g_outScale)), std::max(0, (I)std::lround(h * g_outScale)));
+  else p(x, y, w, h);
 }
 // A deleted object that was bound is unbound by GL, and the driver may hand the same name out again for a new object.
 // If the cache still believed the old name was bound, the next bind of the recycled name would be skipped and its upload
@@ -283,6 +386,9 @@ static void GLAPI_ esGetIntegerv(U n, I* v) {
   if (n == 0x9126) { *v = 1; return; }                   // context profile: core
   if (n == 0x821B) { *v = 3; return; }
   if (n == 0x821C) { *v = 2; return; }
+  if (n == 0x8CA6) { *v = (I)C.fbDraw; return; }          // FRAMEBUFFER_BINDING (the game's own, not the scaled target)
+  if (n == 0x8CAA) { *v = (I)C.fbRead; return; }          // READ_FRAMEBUFFER_BINDING
+  if (n == 0x0BA2 && C.vpKnown) { for (int i = 0; i < 4; i++) v[i] = C.vp[i]; return; }  // VIEWPORT in window coordinates
   p(n, v);
 }
 static const char* GLAPI_ esGetString(U n) {
@@ -290,6 +396,33 @@ static const char* GLAPI_ esGetString(U n) {
   if (n == 0x1F02) return "3.2.0";
   if (n == 0x8B8C) return "1.50";
   return p(n);
+}
+// Called from Java (nativeSetRenderScale): 40..100 percent.
+void esSetRenderScale(int percent) {
+  if (percent > 100) percent = 100;
+  if (percent < 40) percent = 40;
+  float s = percent / 100.0f;
+  g_outScale = s;
+  g_scaleDirty = true;
+  C.vpKnown = false; C.scKnown = false;
+  esDestroyScaleTarget();
+  rlog("render scale set to %d%%", percent);
+}
+// Called when the GL context was bound to the window again: the offscreen target has to be made anew.
+void esResetRenderTarget() { esDestroyScaleTarget(); g_scaleDirty = true; C.vpKnown = false; C.scKnown = false; }
+// Called right before the window is swapped: stretches the offscreen picture over the window when scaling is on.
+void esPresentScaled(int drawableW, int drawableH) {
+  if (drawableW <= 0 || drawableH <= 0) return;
+  if (drawableW != g_baseW || drawableH != g_baseH) { g_baseW = drawableW; g_baseH = drawableH; g_scaleDirty = true; }
+  if (g_outScale >= 0.999f) return;
+  esEnsureScaleTarget();
+  if (!g_scaleFbo) return;
+  ScaleGL& s = sg();
+  s.BindFramebuffer(0x8CA8, g_scaleFbo);  // read from the offscreen picture
+  s.BindFramebuffer(0x8CA9, 0);           // draw into the window
+  s.BlitFramebuffer(0, 0, g_scaleW, g_scaleH, 0, 0, drawableW, drawableH, 0x4000, 0x2601);
+  s.BindFramebuffer(0x8CA9, g_scaleFbo);  // the next frame draws into the offscreen picture again
+  C.fbRead = 0; C.fbDraw = 0;             // the cache's logical state (default framebuffer) stays true in its own terms
 }
 void* glProc(const char* n) {
   static const std::map<std::string, void*> m = {
