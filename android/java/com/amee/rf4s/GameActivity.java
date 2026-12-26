@@ -184,13 +184,19 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         float rx = r != null ? r[0] : def[0], ry = r != null ? r[1] : def[1], rw = r != null ? r[2] : def[2];
         float[] px = ScreenMapEditor.gamePixels(rx, ry, rw, W, H);
         gamePx = Math.round(px[0]); gamePy = Math.round(px[1]); gamePw = Math.max(1, Math.round(px[2])); gamePh = Math.max(1, Math.round(px[3]));
+        // render resolution: below 100% the game draws into a smaller surface buffer, stretched over the same picture box
+        int rs = set.renderScale();
+        int surfW = Math.max(1, Math.round(gamePw * rs / 100f)), surfH = Math.max(1, Math.round(gamePh * rs / 100f));
         if (mSurface != null) {
             ViewGroup.LayoutParams l = mSurface.getLayoutParams();
             if (l instanceof RelativeLayout.LayoutParams) {
                 RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) l;
-                lp.width = gamePw; lp.height = gamePh; lp.leftMargin = gamePx; lp.topMargin = gamePy;
+                lp.width = surfW; lp.height = surfH; lp.leftMargin = gamePx; lp.topMargin = gamePy;
                 mSurface.setLayoutParams(lp);
             }
+            mSurface.setPivotX(0); mSurface.setPivotY(0);
+            mSurface.setScaleX(rs == 100 ? 1f : gamePw / (float) surfW);
+            mSurface.setScaleY(rs == 100 ? 1f : gamePh / (float) surfH);
         }
         pad.setPortrait(portrait);
         pad.setGameRect(gamePx, gamePy, gamePw, gamePh);
@@ -215,7 +221,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         updateDeckView();
         positionConnToast();
         positionFps();
-        String sig = "layout orient=" + set.orient() + " screen=" + W + "x" + H + " game=" + gamePx + "," + gamePy + "," + gamePw + "," + gamePh + " deck=" + dw + "x" + dh;
+        String sig = "layout orient=" + set.orient() + " screen=" + W + "x" + H + " game=" + gamePx + "," + gamePy + "," + gamePw + "," + gamePh + " render=" + set.renderScale() + "% deck=" + dw + "x" + dh;
         if (!sig.equals(lastLayoutLog)) { lastLayoutLog = sig; Perf.log(this, "perf: " + sig); }
     }
     private void ensureDeckPanel() {
@@ -601,6 +607,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             ui.postDelayed(() -> { if (settingsOverlay != null) onRebuild(); }, 350);  // rows differ per orientation
         } else if ("keepalive".equals(key)) {
             startKeepAlive();
+        } else if ("render.scale".equals(key)) {
+            ui.post(this::applyLayout);
         }
     }
     @Override public void onRestartGame() { restartGame(); }

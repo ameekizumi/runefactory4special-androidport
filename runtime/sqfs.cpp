@@ -55,8 +55,9 @@ const uint32_t INVALID_FRAG = 0xffffffffu;
 const uint32_t UNCOMPRESSED_BIT = 1u << 24;  // data and fragment size fields
 const uint16_t META_UNCOMPRESSED = 0x8000;   // metadata block header
 const size_t META_MAX = 8192;                // decompressed size of one metadata block
-const size_t META_CACHE_MAX = 96;            // metadata blocks kept (about 768 KB)
-const size_t DATA_CACHE_MAX = 40;            // blocks kept: data and fragments (5 MB at 128K blocks)
+const size_t META_CACHE_MAX = 128;           // metadata blocks kept (about 1 MB)
+const size_t DATA_CACHE_MAX = 160;           // blocks kept: data and fragments (20 MB at 128K blocks)
+const uint64_t READAHEAD = 1u << 20;         // one read fetches up to this many stored bytes ahead (slow cards: fewer syscalls)
 const uint32_t FRAG_PER_BLOCK = 512;         // 8192 / 16 fragment entries per metadata block
 
 int g_fd = -1;
@@ -531,8 +532,60 @@ bool listdir(const std::string& path, std::vector<DirEntry>& out) {
 struct File {
   Inode in;
   std::vector<uint64_t> addr;  // address of every block in the image, worked out on the first read
+  size_t lastBlock = (size_t)-1;  // block read last, to notice a sequential reader
   std::mutex m;
 };
+
+// Reads a run of consecutive blocks with one system read and decompresses them into the block cache. Through Android's
+// FUSE layer many small reads are much slower than one big read, so a sequential reader gets a window of up to
+// READAHEAD stored bytes fetched at once; the following block reads are then served from the cache with no syscall.
+void prefetchWindow(File* f, size_t from) {
+  const Inode& in = f->in;
+  if (from >= in.blocks.size()) return;
+  size_t limit = std::min(in.blocks.size(), from + 64), last = from;
+  uint64_t lo = f->addr[from], hi = lo;
+  bool have = false;
+  for (size_t i = from; i < limit; i++) {
+    uint32_t stored = in.blocks[i] & 0xffffffu;
+    if (stored == 0) { last = i; continue; }  // hole of zeros: nothing to read
+    if (stored > READAHEAD) break;
+    uint64_t a = f->addr[i];
+    uint64_t nlo = have ? std::min(lo, a) : a, nhi = have ? std::max(hi, a + stored) : a + stored;
+    if (have && nhi - nlo > READAHEAD && i != from) break;
+    lo = nlo; hi = nhi; have = true; last = i;
+  }
+  if (!have || last < from) return;
+  uint64_t span = hi - lo;
+  if (span == 0 || span > (1u << 21)) return;
+  std::vector<uint8_t> raw((size_t)span);
+  if (!readAt(lo, raw.data(), raw.size())) return;
+  for (size_t i = from; i <= last; i++) {
+    uint32_t stored = in.blocks[i] & 0xffffffu;
+    if (stored == 0) continue;
+    uint64_t a = f->addr[i];
+    if (a < lo || a + stored > hi) continue;
+    if (g_data.find(a) != g_data.end()) continue;
+    bool rawBlock = (in.blocks[i] & UNCOMPRESSED_BIT) != 0;
+    uint64_t want = g_blockSize;
+    if (i + 1 == in.blocks.size() && in.frag == INVALID_FRAG) want = in.fileSize - (uint64_t)i * g_blockSize;
+    if (stored > want) continue;  // let loadBlock() report the corrupt size when it is asked for that block
+    auto out = std::make_shared<std::vector<uint8_t>>();
+    out->assign((size_t)want, 0);
+    if (rawBlock) {
+      out->resize(stored);
+      memcpy(out->data(), raw.data() + (size_t)(a - lo), stored);
+    } else {
+      size_t did = 0;
+      std::string why;
+      if (!decompress(g_comp, raw.data() + (size_t)(a - lo), stored, out->data(), (size_t)want, did, why)) continue;  // loadBlock() reports it
+      out->resize(did);
+    }
+    g_cnt.blocks++;
+    g_data[a] = out;
+    g_dataOrder.push_back(a);
+  }
+  while (g_dataOrder.size() > DATA_CACHE_MAX) { g_data.erase(g_dataOrder.front()); g_dataOrder.pop_front(); }
+}
 
 File* open(const std::string& path) {
   std::lock_guard<std::mutex> l(g_m);
@@ -578,7 +631,10 @@ uint64_t read(File* f, uint64_t off, void* buf, uint64_t n) {
     if (bi < in.blocks.size()) {
       uint64_t want = bs;
       if (bi + 1 == in.blocks.size() && in.frag == INVALID_FRAG) want = in.fileSize - bi * bs;
-      auto blk = loadBlock(f->addr[(size_t)bi], in.blocks[(size_t)bi], want);
+      uint64_t baddr = f->addr[(size_t)bi];
+      if (g_data.find(baddr) == g_data.end() && (bi <= (uint64_t)f->lastBlock + 1)) prefetchWindow(f, (size_t)bi);
+      f->lastBlock = (size_t)bi;
+      auto blk = loadBlock(baddr, in.blocks[(size_t)bi], want);
       if (!blk) break;
       if (inBlock >= blk->size()) break;
       size_t take = (size_t)std::min<uint64_t>(n - done, blk->size() - inBlock);

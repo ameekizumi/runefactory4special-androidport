@@ -210,6 +210,10 @@ final class SettingsUi {
         choiceControl(col, L.t("Screen orientation", "Orientasi layar"),
             L.t("Portrait puts the second screen under the game", "Mode potret menaruh layar kedua di bawah game"),
             "orient", new String[]{"landscape", "portrait"}, new String[]{L.t("Landscape", "Lanskap"), L.t("Portrait", "Potret")});
+        choiceControl(col, L.t("Render resolution", "Resolusi render"),
+            L.t("Lower draws at a smaller size and stretches it: cooler phone, steadier frames when warm",
+                "Lebih rendah menggambar di ukuran lebih kecil lalu diregangkan: HP lebih dingin, frame lebih stabil saat panas"),
+            "render.scale", new String[]{"100", "75", "50"}, new String[]{"100%", "75%", "50%"});
         col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
             Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
         col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
@@ -298,7 +302,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.3 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.3 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.4 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.4 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

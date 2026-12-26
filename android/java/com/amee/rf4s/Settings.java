@@ -56,6 +56,12 @@ final class Settings {
     /** Screen mode: "landscape" (the usual one, second screen on a second display) or "portrait" (game on top, second screen below) */
     String orient() { return get("orient", "landscape").equals("portrait") ? "portrait" : "landscape"; }
     boolean portrait() { return orient().equals("portrait"); }
+    /** Render resolution in percent: 100 (native), 75 or 50. Below 100 the game draws into a smaller surface buffer that
+     *  Android stretches to the picture box: less GPU work, less heat and steadier frames when the phone is warm. */
+    int renderScale() {
+        String v = get("render.scale", "100").trim();
+        return v.equals("75") || v.equals("50") ? Integer.parseInt(v) : 100;
+    }
     private static String orientKey(String orient) { return "portrait".equals(orient) ? "portrait" : "landscape"; }
     private static String screenKey(String orient) { return "portrait".equals(orient) ? "portrait2" : "landscape"; }
 
