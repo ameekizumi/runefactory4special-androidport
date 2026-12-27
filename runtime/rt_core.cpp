@@ -237,3 +237,60 @@ bool rt_start(Recomp& r, std::string& err) {
   rlog("game returned %llu", (unsigned long long)code0);
   return true;
 }
+
+// ---- code mods: patches to the game's own machine code (the executable Recomp loaded), applied before translation.
+// Patch file, one patch per line: <rva in hex> <expected bytes in hex, or - to skip the check> <new bytes in hex>.
+// A line starting with '#' names a mod and starts a new block: the whole block is applied only when every expected
+// byte matches this game version, so a mod written for another version is skipped instead of half-applied.
+int recomp_patches(Recomp& r, const std::string& path) {
+  FILE* f = fopen(path.c_str(), "r");
+  if (!f) { rlog("code mods: cannot open %s", path.c_str()); return 0; }
+  struct P { u32 rva; std::vector<u8> exp, neu; };
+  std::vector<P> block;
+  std::string name = "mod";
+  int applied = 0, skipped = 0, bad = 0;
+  auto hex = [](const char* s, std::vector<u8>& o) {
+    o.clear();
+    size_t n = strlen(s);
+    if (n == 0 || (n & 1)) return false;
+    for (size_t i = 0; i < n; i += 2) {
+      int v = 0;
+      for (int k = 0; k < 2; k++) {
+        char ch = s[i + k];
+        int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+        if (d < 0) return false;
+        v = v * 16 + d;
+      }
+      o.push_back((u8)v);
+    }
+    return true;
+  };
+  auto flush = [&]() {
+    if (block.empty()) return;
+    bool ok = true;
+    for (auto& p : block)
+      if (p.rva > r.image.size() || p.neu.size() > r.image.size() - p.rva || p.exp.size() != p.neu.size() ||
+          (!p.exp.empty() && memcmp(&r.image[p.rva], p.exp.data(), p.exp.size()) != 0)) { ok = false; break; }
+    if (ok) { for (auto& p : block) memcpy(&r.image[p.rva], p.neu.data(), p.neu.size()); applied += (int)block.size(); rlog("code mods: %s: %zu patch(es)", name.c_str(), block.size()); }
+    else { skipped++; rlog("code mods: %s needs another game version (expected bytes differ), skipped", name.c_str()); }
+    block.clear();
+  };
+  char line[4096];
+  while (fgets(line, sizeof line, f)) {
+    char* p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    char* e = p + strlen(p);
+    while (e > p && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+    if (!*p) continue;
+    if (*p == '#') { flush(); name = p + 1; size_t a = name.find_first_not_of(" \t"); name = a == std::string::npos ? "mod" : name.substr(a); continue; }
+    char rv[64] = "", ex[2048] = "", nw[2048] = "";
+    if (sscanf(p, "%63s %2047s %2047s", rv, ex, nw) != 3) { bad++; continue; }
+    P q; q.rva = (u32)strtoul(rv, nullptr, 16);
+    if (!hex(nw, q.neu) || (strcmp(ex, "-") != 0 && !hex(ex, q.exp))) { bad++; continue; }
+    block.push_back(q);
+  }
+  flush();
+  fclose(f);
+  rlog("code mods: %d patch(es) applied, %d block(s) skipped, %d bad line(s)", applied, skipped, bad);
+  return applied;
+}

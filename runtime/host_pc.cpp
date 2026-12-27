@@ -221,6 +221,7 @@ int main(int c, char** v) {
     }
     return 0;
   }
+  if (const char* pf = getenv("RT_PATCHES")) recomp_patches(g_rec, pf);  // code mods, the same patch file the app builds
   cheat_hooks(g_rec);
   g_rec.translate();
   galloc(16);  // create the guest heap before any processor is set up

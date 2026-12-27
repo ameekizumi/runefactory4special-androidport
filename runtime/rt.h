@@ -79,6 +79,8 @@ template <class R, class... A> void def(const char* n, R (*f)(A...)) {
 inline void raw(const char* n, Shim s) { shims()[n] = std::move(s); }
 // rt_cheat.cpp
 void cheat_hooks(Recomp& r);
+// rt_core.cpp: code mods, patches to the game's machine code (a text file of patches, applied before translation)
+int recomp_patches(Recomp& r, const std::string& path);
 u32* cheat_flags();
 void cheat_hook(Ctx* c, u32 id);
 void cheat_tick();

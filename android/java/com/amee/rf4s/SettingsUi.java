@@ -251,8 +251,8 @@ final class SettingsUi {
             head.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout tx = Ui.column(a);
             tx.addView(Ui.medium(a, m.name, 16, Ui.TEXT));
-            TextView sub = Ui.text(a, L.t(m.files + (m.files == 1 ? " file" : " files") + " · priority " + (pos + 1) + (pos == 0 ? " (wins)" : ""),
-                m.files + " file · urutan " + (pos + 1) + (pos == 0 ? " (tertinggi)" : "")), 13, Ui.DIM);
+            TextView sub = Ui.text(a, L.t(m.files + (m.files == 1 ? " file" : " files") + (m.code ? " · code" : "") + " · priority " + (pos + 1) + (pos == 0 ? " (wins)" : ""),
+                m.files + " file" + (m.code ? " · kode" : "") + " · urutan " + (pos + 1) + (pos == 0 ? " (tertinggi)" : "")), 13, Ui.DIM);
             sub.setPadding(0, Ui.dp(a, 3), 0, 0);
             tx.addView(sub);
             head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));

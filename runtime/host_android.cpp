@@ -295,6 +295,10 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   double t = now();
   std::string err;
   if (!g_rec.load({cfg.gameDir + "/RF4S.exe", cfg.gameDir + "/emotedriver.dll"}, err)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rune Factory 4 Special", err.c_str(), nullptr); return 1; }
+  {  // code mods: patches to the game's machine code, from the enabled code mods (before the translation reads it)
+    std::string pf = opt(c, v, "patches");
+    if (!pf.empty()) recomp_patches(g_rec, pf);
+  }
   cheat_hooks(g_rec);
   g_rec.translate();
   rlog("translated %zu instructions in %.1f s", g_rec.st.insns, now() - t);

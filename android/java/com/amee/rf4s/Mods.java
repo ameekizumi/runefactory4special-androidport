@@ -34,12 +34,16 @@ final class Mods {
     private static final String TAG = "rf4s";
     private static final String[] TEXT_LOCALES = {"eng", "deu", "fra", "jpn", "kor", "twn", "chn"};
     private static final String[] TEX_LOCALES = {"_eng", "_deu", "_fra", "_kor", "_twn", "_chn"};
+    /** A code mod changes the game's own machine code: a text file of patches in the zip (see README, "Code mods"). */
+    static final String CODE_IN_ZIP = "rf4s-patches.txt";
+    static final String CODE_FILE = ".patches";  // hidden, so it never goes into Bundle/00_mods
     private static final long MAX_TOTAL = 400L * 1024 * 1024;  // refuse zips that unpack to more than this
 
     static final class Mod {
         String id, name;
         boolean enabled;
         int files;
+        boolean code;  // carries game code patches (CODE_FILE)
     }
 
     private Mods() { }
@@ -101,6 +105,7 @@ final class Mods {
             m.enabled = !set.get("mod." + id, "on").equals("off");
             File[] fs = d.listFiles();
             if (fs != null) for (File f : fs) if (f.isFile() && !f.getName().startsWith(".")) m.files++;
+            m.code = new File(d, CODE_FILE).isFile();
             out.add(m);
         }
         return out;
@@ -113,6 +118,28 @@ final class Mods {
         StringBuilder s = new StringBuilder();
         for (Mod m : list(c)) if (m.enabled) { if (s.length() > 0) s.append(", "); s.append(m.name); }
         return s.length() == 0 ? "-" : s.toString();
+    }
+
+    /**
+     * The code patches of every enabled mod, highest priority first, merged into one file for the game runtime:
+     * files/code_patches.txt. Returns its path, or "" when no enabled mod carries code patches.
+     */
+    static String patchesFile(Context c) {
+        File out = new File(c.getFilesDir(), "code_patches.txt");
+        StringBuilder b = new StringBuilder();
+        File md = modsDir(c);
+        for (Mod m : list(c)) {
+            if (!m.enabled) continue;
+            File f = new File(new File(md, m.id), CODE_FILE);
+            if (!f.isFile()) continue;
+            String t = readAll(f);
+            if (t.trim().isEmpty()) continue;
+            b.append("# ").append(m.name).append('\n').append(t);
+            if (t.charAt(t.length() - 1) != '\n') b.append('\n');
+        }
+        if (b.length() == 0) { out.delete(); return ""; }
+        writeText(out, b.toString());
+        return out.getAbsolutePath();
     }
 
     /** Name in Bundle/00_mods -> real file path, from every enabled mod. The mod highest in the list wins a file. */
@@ -219,7 +246,7 @@ final class Mods {
                 String low = n.toLowerCase(Locale.ROOT);
                 if (n.isEmpty() || n.equals(".") || n.equals("..") || n.startsWith(".") || low.equals("thumbs.db") || low.equals("desktop.ini")) continue;
                 if (n.length() > 200 || n.indexOf('\0') >= 0) continue;
-                File out = new File(tmp, n);
+                File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : n);  // game code patches stay out of Bundle/00_mods
                 try (OutputStream o = new FileOutputStream(out)) {
                     byte[] b = new byte[65536];
                     for (int k; (k = z.read(b)) > 0; ) { total += k; if (total > MAX_TOTAL) throw new IOException("the mod is too large"); o.write(b, 0, k); }
@@ -368,6 +395,15 @@ final class Mods {
                 for (int k; (k = i.read(b)) > 0; ) o.write(b, 0, k);
             } catch (IOException e) { Log.w(TAG, "mod copy " + at + " failed", e); }
         }
+    }
+
+    private static String readAll(File f) {
+        try (InputStream i = new FileInputStream(f)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            for (int k; (k = i.read(b)) > 0; ) o.write(b, 0, k);
+            return new String(o.toByteArray(), "UTF-8");
+        } catch (IOException e) { return ""; }
     }
 
     private static String readText(File f) {

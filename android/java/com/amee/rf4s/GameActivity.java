@@ -111,6 +111,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         Perf.log(this, "perf: game source " + (image ? "sqsh image " : "folder ") + gameDir + (overlay.isEmpty() ? "" : " overlay=" + overlay));
         List<String> a = new ArrayList<>(Arrays.asList("game=" + gameDir, "save=" + new File(ext, "save"), "log=" + new File(ext, "log.txt"), "layout=" + set.layout(), "cheats=" + Cheats.chosen(set)));
         if (!overlay.isEmpty()) a.add("overlay=" + overlay);
+        String patches = Mods.patchesFile(this);  // code mods: patches to the game's machine code, applied at start
+        if (!patches.isEmpty()) a.add("patches=" + patches);
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }

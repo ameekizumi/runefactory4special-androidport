@@ -114,6 +114,18 @@ mksquashfs "Rune Factory 4 Special" rf4s.sqsh -comp zstd -Xcompression-level 4 -
 
 Mods are ordinary `.zip` files (for example the Indonesian translation or a mod from Nexus Mods). In the settings open **Mods → Install mod from .zip** and pick the archive; its files are unpacked into app storage and laid over the game under `Bundle/00_mods`, without touching the game files or the `.sqsh` image. Every installed mod has a switch (on/off) and a new or changed mod needs a new start of the game, so the game asks to restart (in game) or uses it the next time it starts. Long-press a mod to remove it. Text archives (`.jpn`) answer every language name the game asks for, and `.bntx`/`.bfres` pictures answer every localized name, so most PC and Switch mods work as they are.
 
+##### Code mods (patches to the game's machine code)
+
+A mod can also change how the game itself behaves — for example the party limit. Put a file named `rf4s-patches.txt` in the mod zip (anywhere; it is not laid over `Bundle`). It is a plain text file, one patch per line:
+
+```
+# Example block name — starts a new block
+1ea010 80fa02 80fa04
+1ea02d 80f902 80f904
+```
+
+Each line has three hex fields: the address inside `RF4S.exe` (its RVA, `0x` optional), the bytes the unmodified game has there, and the bytes to put there instead. (The two lines above are real addresses from RF4S.exe 1.0 — they only lift the 2-slot checks inside the companion recruit function; a complete mod needs every other place listed in the party notes.) A `#` line names a mod and starts a block; a block is applied only when **every** expected byte of that block matches the game's own `RF4S.exe`, so a patch written for another game version is skipped whole instead of half-applied. `-` as expected bytes skips the check. Enabled code mods are merged in the mod list order (the mod highest in the list wins) and applied when the game starts, before the recompiler translates the code; the log shows `code mods: … patch(es) applied, … block(s) skipped`. A code mod is installed, switched on/off, moved and removed exactly like any other mod, and needs the same restart.
+
 ### 3. Import your save (optional)
 
 1. On your PC, press <kbd>Win</kbd> + <kbd>R</kbd> and open `%APPDATA%\Rune Factory 4 Special`.
