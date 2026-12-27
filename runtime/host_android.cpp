@@ -58,12 +58,14 @@ void comp_tick(int frame);
 // which is what actually cools the phone. Back to 60 fps after eight good windows (jank under 2%, thermal light or less).
 std::atomic<int> g_fpsCap{60};
 std::atomic<bool> g_autoPerf{true};
+std::atomic<bool> g_skipRender{false};  // next game tick runs its logic but draws nothing and does not present (frameskip)
 static std::atomic<int> g_thermal{0};
 static int g_goodWins = 0, g_badWins = 0;
 static double g_lastAvgMs = 0, g_lastJankPct = 0;
 static void setFpsCap(int cap, const char* why) {
   int old = g_fpsCap.exchange(cap);
   if (old != cap) rlog("perf: auto fps %d -> %d (%s, thermal %d, avg %.1fms jank %.1f%%)", old, cap, why, g_thermal.load(), g_lastAvgMs, g_lastJankPct);
+  if (cap != 30) g_skipRender = false;
 }
 static void autoPerfReport(double avgMs, double jankPct, double medianMs, int framesInCap) {
   g_lastAvgMs = avgMs; g_lastJankPct = jankPct;
@@ -144,6 +146,7 @@ void host_frame(SDL_Window* w) {
   comp_tick(g_frames); cheat_tick();
   static double t0 = now(), last = t0, prev = t0, logged = 0;
   static int n = 0;
+  static int presented = 0;  // ticks that actually drew and presented (a frameskip tick does not)
   static float ms[PERF_MAX]; static int msi = 0; static long jank = 0;
   if (g_paused) {  // launcher menu, full settings or an editor is open
     double p0 = now();
@@ -151,6 +154,7 @@ void host_frame(SDL_Window* w) {
     if (now() - p0 > 1.0) {  // a real pause: start the frame statistics again, so the gap does not show up as a slow frame
       double t = now();
       last = t; prev = t; logged = t; n = 0; msi = 0; jank = 0; g_fps = 0;
+      g_skipRender = false;
     }
   }
   double t = now();
@@ -169,7 +173,7 @@ void host_frame(SDL_Window* w) {
     if (m > (g_fpsCap.load() == 30 ? 66.7f : 33.4f) && g_frames > 1) jank++;
     g_totalFrames++; g_worstFrameMs = std::max(g_worstFrameMs, m);
   }
-  n++;
+  if (!g_skipRender.load(std::memory_order_relaxed)) { n++; presented++; }  // fps of what is shown on the screen
   if (t - last >= 1) g_fps = n / (t - last);
   if (logged > 0 && t - logged >= 5) {
     int cnt = msi; double sum = 0; float mx = 0;
@@ -190,9 +194,9 @@ void host_frame(SDL_Window* w) {
     char extra[128] = "";
     if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,err%llu heap=%zuMB", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, (unsigned long long)vc.errors, gheapUsed() >> 20);
     rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
-         g_frames, span > 0 ? 1000.0 * cnt / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
+         g_frames, span > 0 ? presented / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
     autoPerfReport(avg, cnt ? 100.0 * jank / cnt : 0, p50, cnt);  // automatic performance: frame rate cap, never the resolution
-    logged = t; msi = 0; jank = 0;
+    logged = t; msi = 0; jank = 0; presented = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
 }

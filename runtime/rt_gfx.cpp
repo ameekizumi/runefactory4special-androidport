@@ -107,6 +107,12 @@ static void glTrace(const char* n, u64 a, u64 b, u64 c, u64 d, u64 r) {
   }
 }
 static int g_mapLog; static u32 boundBuffer(u32 t);
+// Draw calls and clears are dropped on a frameskip tick (automatic performance): the game logic still runs at its full
+// rate, so the game speed stays normal while the screen is updated 30 times a second.
+static bool skipDrawCall(const std::string& real) {
+  if (!g_skipRender.load(std::memory_order_relaxed)) return false;
+  return real == "glDrawArrays" || real == "glDrawElements" || real == "glDrawRangeElements" || real == "glDrawArraysInstanced" || real == "glDrawElementsInstanced" || real == "glClear";
+}
 template <class R, class... A> static void glf(const char* n, R (*)(A...)) {
   for (int k = 0; k < 2; k++) {
     std::string real = std::string("gl") + n, key = k ? std::string("__glew") + n : real;
@@ -114,6 +120,7 @@ template <class R, class... A> static void glf(const char* n, R (*)(A...)) {
     shims()[key] = [real, p](Ctx* c) mutable {
       if (!p) p = (R(*)(A...))glProc(real.c_str());
       if (!p) fatal("graphics driver has no %s", real.c_str());
+      if (skipDrawCall(real)) { c->gpr[0] = 0; return; }  // frameskip tick: the draw is not sent to the GPU
       u64 a0 = c->gpr[1], a1 = c->gpr[2], a2 = c->gpr[8], a3 = c->gpr[9];
       if (g_glTrace && (strstr(real.c_str(), "TexImage2D") || strstr(real.c_str(), "BufferSubData") || strstr(real.c_str(), "BufferData"))) {
         u64* s = (u64*)(c->gpr[4] + 8);
@@ -314,19 +321,26 @@ void reg_gfx() {
     return r;
   });
   DEF("SDL_GL_CreateContext", [](SDL_Window* w) { void* c = SDL_GL_CreateContext(w); g_glCtx = c; rlog("SDL_GL_CreateContext %p %s", c, c ? "" : SDL_GetError()); return c; });
-  DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w); if (cheat_show()) { if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); }
-    // automatic performance at 30 fps: hold the frame until the first vsync has passed (~20 ms since the last swap), so the
-    // swap below lands on the second vsync: a steady 30 fps. The whole game loop waits here, so logic and drawing both run
-    // half as often (the game uses real time for its deltas, so the game speed stays normal) and about half the heat.
+  DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w);
+    // automatic performance frameskip: a skipped tick already ran the game logic without drawing (its draw calls were
+    // dropped). No present here: hold the 60 Hz pace and let the next tick draw and present, so the logic keeps 60 ticks
+    // per second (game speed normal) while the screen shows 30 frames per second and the GPU draws half as much.
     static double lastSwap = 0;
-    if (g_autoPerf) {
-      timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double nowS = ts.tv_sec + ts.tv_nsec * 1e-9;
-      double aim = (g_fpsCap.load() == 30 ? 0.021 : 0.004) - (nowS - lastSwap);
-      if (lastSwap > 0 && g_fpsCap.load() == 30 && aim > 0.002) { timespec sl; sl.tv_sec = (time_t)aim; sl.tv_nsec = (long)((aim - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
+    auto monoNow = [] { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; };
+    bool skipFrame = g_skipRender.load();
+    if (skipFrame) {
+      double target = lastSwap + 1.0 / 60.0, nowS = monoNow(), wait = target - nowS;
+      if (lastSwap > 0 && wait > 0.001) { timespec sl; sl.tv_sec = (time_t)wait; sl.tv_nsec = (long)((wait - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
+      g_skipRender = false;  // the next tick draws and presents
+      return;
     }
-    SDL_GL_SwapWindow(w);
-    { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); lastSwap = ts.tv_sec + ts.tv_nsec * 1e-9; }
-  } });
+    if (cheat_show()) {
+      if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); }
+      SDL_GL_SwapWindow(w);
+      lastSwap = monoNow();
+      g_skipRender = g_autoPerf.load() && g_fpsCap.load() == 30;  // while capped at 30 fps: skip the next tick's drawing
+    }
+  });
 #ifdef __ANDROID__
   DEF("SDL_SetWindowFullscreen", [](SDL_Window*, u32) { return 0; });
 #else

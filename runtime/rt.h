@@ -95,5 +95,6 @@ int esEffectiveScale();          // render scale in percent (the player's settin
 // automatic performance (host_android.cpp): frame rate cap 60 or 30 fps, never touches the render scale
 extern std::atomic<int> g_fpsCap;      // 60 (normal) or 30 (when the phone is warm or frames drop)
 extern std::atomic<bool> g_autoPerf;
+extern std::atomic<bool> g_skipRender; // this game tick draws nothing and does not present (frameskip keeps the game speed normal)
 int cheat_get(int id);
 i64 cheat_clock(i64 t);
