@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <dlfcn.h>
 #include <map>
 #include <regex>
 #include <string>
@@ -242,8 +243,12 @@ struct ScaleGL {
   void (GLAPI_* TexParameteri)(U, U, I) = nullptr;
   void (GLAPI_* Viewport)(I, I, I, I) = nullptr;
   bool ok = false;
-  ScaleGL() {
-    auto L = [](const char* n) { return (void*)SDL_GL_GetProcAddress(n); };
+  void load() {
+    auto L = [](const char* n) {
+      void* p = (void*)SDL_GL_GetProcAddress(n);
+      if (!p) p = dlsym(RTLD_DEFAULT, n);  // SDL could not find it: ask the GL library directly
+      return p;
+    };
     BindFramebuffer = (decltype(BindFramebuffer))L("glBindFramebuffer"); BlitFramebuffer = (decltype(BlitFramebuffer))L("glBlitFramebuffer");
     CheckFramebufferStatus = (decltype(CheckFramebufferStatus))L("glCheckFramebufferStatus"); Clear = (decltype(Clear))L("glClear"); ClearColor = (decltype(ClearColor))L("glClearColor");
     DeleteFramebuffers = (decltype(DeleteFramebuffers))L("glDeleteFramebuffers"); DeleteRenderbuffers = (decltype(DeleteRenderbuffers))L("glDeleteRenderbuffers"); DeleteTextures = (decltype(DeleteTextures))L("glDeleteTextures");
@@ -253,10 +258,13 @@ struct ScaleGL {
     TexImage2D = (decltype(TexImage2D))L("glTexImage2D"); TexParameteri = (decltype(TexParameteri))L("glTexParameteri"); Viewport = (decltype(Viewport))L("glViewport");
     ok = BindFramebuffer && BlitFramebuffer && CheckFramebufferStatus && Clear && ClearColor && DeleteFramebuffers && DeleteRenderbuffers && DeleteTextures &&
       FramebufferRenderbuffer && FramebufferTexture2D && GenFramebuffers && GenRenderbuffers && GenTextures && RenderbufferStorage && BindRenderbuffer && BindTexture && TexImage2D && TexParameteri;
+    if (!ok) rlog("render scale: missing GL entry points (bindFb %p blit %p checkFb %p)", (void*)BindFramebuffer, (void*)BlitFramebuffer, (void*)CheckFramebufferStatus);
   }
 };
-static ScaleGL& sg() { static ScaleGL g; return g; }
+// Resolved lazily and retried: the first call comes from Java (setting the scale) before the GL library may be loaded.
+static ScaleGL& sg() { static ScaleGL g; if (!g.ok) g.load(); return g; }
 static void esDestroyScaleTarget() {
+  if (!g_scaleFbo && !g_scaleTex && !g_scaleRb) return;  // nothing to delete yet: do not touch GL here
   ScaleGL& s = sg();
   if (!s.ok) { g_scaleFbo = g_scaleTex = g_scaleRb = 0; return; }
   if (g_scaleFbo) { s.DeleteFramebuffers(1, &g_scaleFbo); g_scaleFbo = 0; }
@@ -270,7 +278,8 @@ static bool esCreateScaleTarget(int w, int h) {
   esDestroyScaleTarget();
   s.GenTextures(1, &g_scaleTex); s.BindTexture(0x0DE1, g_scaleTex);
   s.TexImage2D(0x0DE1, 0, 0x8058, w, h, 0, 0x1908, 0x1401, nullptr);
-  s.TexParameteri(0x0DE1, 0x2801, 0x2601); s.TexParameteri(0x0DE1, 0x2800, 0x2601);
+  // NEAREST on purpose: the scaled picture is upscaled with sharp pixel edges (no blur)
+  s.TexParameteri(0x0DE1, 0x2801, 0x2600); s.TexParameteri(0x0DE1, 0x2800, 0x2600);
   s.TexParameteri(0x0DE1, 0x2802, 0x812F); s.TexParameteri(0x0DE1, 0x2803, 0x812F);
   s.GenRenderbuffers(1, &g_scaleRb); s.BindRenderbuffer(0x8D41, g_scaleRb);
   s.RenderbufferStorage(0x8D41, 0x88F0 /* DEPTH24_STENCIL8 */, w, h);
@@ -397,16 +406,63 @@ static const char* GLAPI_ esGetString(U n) {
   if (n == 0x8B8C) return "1.50";
   return p(n);
 }
-// Called from Java (nativeSetRenderScale): 40..100 percent.
+// ---- automatic performance: while the phone gets warm or frames drop, the picture is drawn smaller; when it is
+// cool and smooth again the scale climbs back towards the player's setting (never above it).
+static float g_userScale = 1.0f;    // the player's setting (render.scale)
+static float g_autoFactor = 1.0f;   // 0.5 .. 1.0, changed by the automatic mode
+static bool g_autoPerf = true;
+static int g_thermal = 0;           // Android PowerManager thermal status: 0 none, 1 light, 2 moderate, 3 severe ...
+static int g_goodStreak = 0, g_badStreak = 0;
+static void esApplyScale() {
+  float s = g_userScale * g_autoFactor;
+  if (s > 1.0f) s = 1.0f;
+  if (s < 0.30f) s = 0.30f;
+  if (std::fabs(s - g_outScale) < 0.005f) return;
+  int oldPct = (int)std::lround(g_outScale * 100), pct = (int)std::lround(s * 100);
+  g_outScale = s;
+  g_scaleDirty = true;  // the offscreen target is rebuilt on the GL thread at the next viewport / swap (this may be called from Java)
+  C.vpKnown = false; C.scKnown = false;
+  rlog("render scale %d%% -> %d%% (setting %d%%, auto factor %d%%, thermal %d)", oldPct, pct, (int)std::lround(g_userScale * 100), (int)std::lround(g_autoFactor * 100), g_thermal);
+}
+// Called from Java (nativeSetRenderScale): 40..100 percent, the player's setting.
 extern "C" void esSetRenderScale(int percent) {
   if (percent > 100) percent = 100;
   if (percent < 40) percent = 40;
-  float s = percent / 100.0f;
-  g_outScale = s;
-  g_scaleDirty = true;
-  C.vpKnown = false; C.scKnown = false;
-  esDestroyScaleTarget();
-  rlog("render scale set to %d%%", percent);
+  g_userScale = percent / 100.0f;
+  float before = g_outScale;
+  esApplyScale();
+  if (std::fabs(before - g_outScale) < 0.005f) rlog("render scale set to %d%% (auto factor %d%%, thermal %d)", percent, (int)std::lround(g_autoFactor * 100), g_thermal);
+}
+extern "C" void esSetAutoPerf(int on) {
+  g_autoPerf = on != 0;
+  g_goodStreak = g_badStreak = 0;
+  if (!g_autoPerf) g_autoFactor = 1.0f;
+  rlog("auto performance %s (scale setting %d%%)", g_autoPerf ? "on" : "off", (int)std::lround(g_userScale * 100));
+  esApplyScale();
+}
+extern "C" void esSetThermal(int status) {
+  g_thermal = status;
+  if (!g_autoPerf) return;
+  float cap = status >= 3 ? 0.55f : status == 2 ? 0.70f : status == 1 ? 0.85f : 1.0f;
+  if (g_autoFactor > cap) { g_autoFactor = cap; g_badStreak = 0; esApplyScale(); }
+}
+extern "C" int esEffectiveScale() { return (int)std::lround(g_outScale * 100); }
+extern "C" void esPerfReport(double avgMs, double jankPct) {
+  if (!g_autoPerf) return;
+  double thermalCap = g_thermal >= 3 ? 0.55 : g_thermal == 2 ? 0.70 : g_thermal == 1 ? 0.85 : 1.0;
+  bool bad = avgMs > 20.5 || jankPct > 6.0;
+  bool good = avgMs < 17.6 && jankPct < 1.5 && g_thermal <= 1;
+  if (bad) { g_badStreak++; g_goodStreak = 0; } else if (good) { g_goodStreak++; g_badStreak = 0; } else g_badStreak = 0;
+  float old = g_autoFactor;
+  if (g_badStreak >= 2) { g_autoFactor -= (avgMs > 30 || jankPct > 15) ? 0.15f : 0.07f; g_badStreak = 0; }
+  if (g_goodStreak >= 8) { g_autoFactor += 0.05f; g_goodStreak = 0; }
+  if (g_autoFactor > thermalCap) g_autoFactor = (float)thermalCap;
+  if (g_autoFactor < 0.5f) g_autoFactor = 0.5f;
+  if (g_autoFactor > 1.0f) g_autoFactor = 1.0f;
+  if (std::fabs(g_autoFactor - old) > 0.005f) {
+    rlog("perf: auto render scale factor %d%% -> %d%% (avg %.1fms jank %.1f%% thermal %d)", (int)std::lround(old * 100), (int)std::lround(g_autoFactor * 100), avgMs, jankPct, g_thermal);
+    esApplyScale();
+  }
 }
 // Called when the GL context was bound to the window again: the offscreen target has to be made anew.
 extern "C" void esResetRenderTarget() { esDestroyScaleTarget(); g_scaleDirty = true; C.vpKnown = false; C.scKnown = false; }
@@ -420,7 +476,7 @@ extern "C" void esPresentScaled(int drawableW, int drawableH) {
   ScaleGL& s = sg();
   s.BindFramebuffer(0x8CA8, g_scaleFbo);  // read from the offscreen picture
   s.BindFramebuffer(0x8CA9, 0);           // draw into the window
-  s.BlitFramebuffer(0, 0, g_scaleW, g_scaleH, 0, 0, drawableW, drawableH, 0x4000, 0x2601);
+  s.BlitFramebuffer(0, 0, g_scaleW, g_scaleH, 0, 0, drawableW, drawableH, 0x4000, 0x2600);  // NEAREST: sharp pixels, no blur
   s.BindFramebuffer(0x8CA9, g_scaleFbo);  // the next frame draws into the offscreen picture again
   C.fbRead = 0; C.fbDraw = 0;             // the cache's logical state (default framebuffer) stays true in its own terms
 }

@@ -39,6 +39,9 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePauseGame(boolean paused);
     static native void nativeSetRenderScale(int percent);  // render resolution: the game draws into an offscreen buffer of percent% and it is stretched at swap time
+    static native void nativeSetAutoPerf(int on);  // automatic performance mode: smaller picture while warm / stuttering
+    static native void nativeSetThermal(int status);  // Android thermal status
+    static native int nativeEffectiveScale();  // render scale really used now (setting * auto factor)
     static native void nativeAppState(int state);  // bit 0 started, bit 1 surface ready, bit 2 window focus
     static native void nativeOnBackground();  // trims the file image caches while the app is away
     static native float nativeFps();
@@ -198,6 +201,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             mSurface.setScaleX(1f); mSurface.setScaleY(1f);
         }
         nativeSetRenderScale(set.renderScale());
+        nativeSetAutoPerf(set.perfAuto() ? 1 : 0);
         pad.setPortrait(portrait);
         pad.setGameRect(gamePx, gamePy, gamePw, gamePh);
         int dx = 0, dy = 0, dw = 0, dh = 0;
@@ -247,9 +251,20 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             fps.setText(String.format("%.0f fps", f));
             if (!connToastShown && f > 1f) { connToastShown = true; showConnToast(virtualControllerName()); }
             updateNativeAppState();
+            if ((tickN++ % 5) == 0) updateThermal();
             ui.postDelayed(this, 1000);
         }
     };
+    private int tickN;
+    /** Tells the native side how hot the phone is (Android thermal status), for the automatic performance mode. */
+    private void updateThermal() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null) nativeSetThermal(pm.getCurrentThermalStatus());
+            }
+        } catch (Throwable ignored) { }
+    }
     /** Small connection notice in the lower right corner of the game picture (the game's own big one is muted). */
     private String virtualControllerName() {
         return "nintendo".equals(set.layout()) ? "Nintendo Switch Pro Controller" : "Xbox 360 Controller";
@@ -609,6 +624,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             startKeepAlive();
         } else if ("render.scale".equals(key)) {
             nativeSetRenderScale(set.renderScale());
+        } else if ("perf.auto".equals(key)) {
+            nativeSetAutoPerf(set.perfAuto() ? 1 : 0);
         }
     }
     @Override public void onRestartGame() { restartGame(); }
@@ -952,13 +969,13 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     /** Render resolution as a percentage slider (40-100), right in the pause menu: lower means cooler and steadier. */
     private void renderScaleSlider(LinearLayout l) {
         LinearLayout card = Ui.card(this);
-        TextView t = Ui.medium(this, L.t("Render resolution: ", "Resolusi render: ") + set.renderScale() + "%", 15, Ui.TEXT);
+        TextView t = Ui.medium(this, scaleTitle(set.renderScale()), 15, Ui.TEXT);
         card.addView(t);
         SeekBar s = Ui.seekBar(this, 12, (set.renderScale() - 40) / 5);  // 40% to 100% in steps of 5
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
                 int pct = 40 + v * 5;
-                t.setText(L.t("Render resolution: ", "Resolusi render: ") + pct + "%");
+                t.setText(scaleTitle(pct));
                 if (user) { set.set("render.scale", "" + pct); nativeSetRenderScale(pct); }
             }
             @Override public void onStartTrackingTouch(SeekBar b) { }
@@ -966,6 +983,23 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         });
         card.addView(s, new LinearLayout.LayoutParams(-1, -2));
         l.addView(card);
+        Ui.ToggleRow auto = Ui.toggleRow(this, L.t("Automatic performance", "Performa otomatis"),
+            L.t("Draws smaller while the phone is warm or frames drop, back up when smooth again",
+                "Mengecilkan gambar saat HP panas atau frame turun, naik lagi saat lancar"), set.perfAuto(), null);
+        auto.toggle.setOnCheckedChangeListener((b, checked) -> {
+            if (checked == set.perfAuto()) return;
+            set.set("perf.auto", checked ? "on" : "off");
+            nativeSetAutoPerf(checked ? 1 : 0);
+        });
+        l.addView(auto.view);
+    }
+    private String scaleTitle(int settingPct) {
+        String title = L.t("Render resolution: ", "Resolusi render: ") + settingPct + "%";
+        if (set.perfAuto()) {
+            int eff = nativeEffectiveScale();
+            if (eff > 0 && eff != settingPct) title += L.t(" (now ", " (sekarang ") + eff + "%)";
+        }
+        return title;
     }
     private void opacity(LinearLayout l, View dim) {
         LinearLayout card = Ui.card(this);

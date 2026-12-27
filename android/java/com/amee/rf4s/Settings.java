@@ -62,6 +62,8 @@ final class Settings {
         try { return Math.max(40, Math.min(100, (Integer.parseInt(get("render.scale", "100").trim()) + 2) / 5 * 5)); }
         catch (NumberFormatException e) { return 100; }
     }
+    /** Automatic performance mode (on by default): the picture is drawn smaller while the phone is warm or frames drop. */
+    boolean perfAuto() { return !get("perf.auto", "on").equals("off"); }
     private static String orientKey(String orient) { return "portrait".equals(orient) ? "portrait" : "landscape"; }
     private static String screenKey(String orient) { return "portrait".equals(orient) ? "portrait2" : "landscape"; }
 

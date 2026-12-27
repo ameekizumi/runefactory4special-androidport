@@ -89,6 +89,10 @@ extern "C" {
 void esSetRenderScale(int percent);
 void esResetRenderTarget();
 void esPresentScaled(int drawableW, int drawableH);
+void esSetAutoPerf(int on);      // automatic performance mode (draw smaller while warm / stuttering)
+void esSetThermal(int status);   // Android PowerManager thermal status
+int esEffectiveScale();          // the scale really used in percent (setting * auto factor)
+void esPerfReport(double avgMs, double jankPct);  // one line per 5 s window from the frame timer
 }
 int cheat_get(int id);
 i64 cheat_clock(i64 t);

@@ -161,6 +161,7 @@ void host_frame(SDL_Window* w) {
     if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,err%llu heap=%zuMB", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, (unsigned long long)vc.errors, gheapUsed() >> 20);
     rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
          g_frames, span > 0 ? 1000.0 * cnt / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
+    esPerfReport(avg, cnt ? 100.0 * jank / cnt : 0);  // automatic performance: draw smaller while warm or stuttering
     logged = t; msi = 0; jank = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
@@ -198,6 +199,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JN
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetRenderScale(JNIEnv*, jclass, jint pct) { esSetRenderScale(pct); }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetAutoPerf(JNIEnv*, jclass, jint on) { esSetAutoPerf(on); }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetThermal(JNIEnv*, jclass, jint status) { esSetThermal(status); }
+extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_GameActivity_nativeEffectiveScale(JNIEnv*, jclass) { return esEffectiveScale(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeOnBackground(JNIEnv*, jclass) { sqfs::trim(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }

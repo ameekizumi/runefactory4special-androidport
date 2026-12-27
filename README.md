@@ -53,7 +53,8 @@ No second screen? The game plays normally on one screen.
 - Touch buttons that hide when a gamepad is connected, with adjustable opacity
 - Press Android **Back** while playing to open the port's settings
 - Optional frame rate display, kept clear of the phone's rounded screen corners
-- **Render resolution** slider (40%–100%, in Appearance and in the in-game pause menu next to the screen orientation): below 100% the game draws into an offscreen buffer of that size which is stretched over the picture at swap time — less GPU work and less heat on long sessions, while touches and the game's own coordinates stay exact
+- **Render resolution** slider (40%–100%, in Appearance and in the in-game pause menu next to the screen orientation): below 100% the game draws into an offscreen buffer of that size which is stretched over the picture at swap time with sharp pixels (nearest neighbour, no blur) — less GPU work and less heat on long sessions, while touches and the game's own coordinates stay exact
+- **Automatic performance** (on by default): when the phone reports that it is getting warm (Android thermal status) or frames drop, the render resolution is lowered step by step and climbs back when it is cool and smooth again (never above the slider setting); every change is written to the log
 - The `.sqsh` reader fetches a 1 MB read-ahead window and keeps a 20 MB block cache, so a slow memory card costs far fewer small reads during map/asset loads
 - Total play time in the pause menu (it only counts while the game really runs, not while the emulator's own menu is open)
 - **Keep running in background** (on by default): a small notification keeps the paused game in memory while you open other apps (optional foreground service)

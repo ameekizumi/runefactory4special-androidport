@@ -215,6 +215,15 @@ final class SettingsUi {
             L.t("Lower draws at a smaller size and stretches it over the picture: cooler phone, steadier frames when warm",
                 "Lebih rendah menggambar di ukuran lebih kecil lalu diregangkan ke seluruh gambar: HP lebih dingin, frame lebih stabil saat panas"),
             "render.scale", 40, 100, 5);
+        Ui.ToggleRow perfAuto = Ui.toggleRow(a, L.t("Automatic performance", "Performa otomatis"),
+            L.t("Draws smaller while the phone is warm or frames drop, back up when smooth again",
+                "Mengecilkan gambar saat HP panas atau frame turun, naik lagi saat lancar"), set.perfAuto(), null);
+        perfAuto.toggle.setOnCheckedChangeListener((b, checked) -> {
+            if (checked == set.perfAuto()) return;
+            set.set("perf.auto", checked ? "on" : "off");
+            host.onSetting("perf.auto");
+        });
+        col.addView(perfAuto.view);
         col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
             Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
         col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
@@ -303,7 +312,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.5 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.5 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.6 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.6 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
