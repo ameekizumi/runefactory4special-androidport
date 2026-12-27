@@ -51,35 +51,62 @@ void rt_exit(int c) {
 }
 extern std::atomic<bool> g_paused;
 void comp_tick(int frame);
-// ---- automatic performance: the frame rate (not the render resolution) is lowered while the phone is warm or
-// frames drop. 60 fps normally; 30 fps when the Android thermal status says the phone is heating up or two 5 s
-// windows in a row were bad (average frame time above 20.5 ms or more than 6% janky frames). With a 30 fps cap the
-// swap sleeps so the whole game loop (logic + drawing) runs half as often: about half the CPU and GPU work per second,
-// which is what actually cools the phone. Back to 60 fps after eight good windows (jank under 2%, thermal light or less).
+// ---- automatic performance: frame skip (screen 30 fps, logic still 60 ticks/s so the game speed stays normal)
+// is switched on only when the phone is really warm AND frames actually drop below 30 fps every now and then.
+//   * a window is 5 s of frames; 'slow' means the shown frame rate fell under 30 fps in that window
+//   * hot (Android thermal status 2 or more) + slow in 2 windows -> 30 fps frameskip
+//   * while capped, every few windows a 5 s probe runs at 60 fps: if it reaches 52 fps or more (jank < 3%) the cap goes
+//     back to 60 fps, otherwise 30 fps again and the next probe comes later
+//   * when frames dropped below 30 fps ten times in this session the cap stays at 30 fps until the game is restarted
 std::atomic<int> g_fpsCap{60};
 std::atomic<bool> g_autoPerf{true};
 std::atomic<bool> g_skipRender{false};  // next game tick runs its logic but draws nothing and does not present (frameskip)
 static std::atomic<int> g_thermal{0};
-static int g_goodWins = 0, g_badWins = 0;
-static double g_lastAvgMs = 0, g_lastJankPct = 0;
+static int g_slowWins = 0;       // consecutive slow windows at 60 fps
+static int g_slowTotal = 0;      // slow windows this session (10 -> locked 30 fps)
+static bool g_locked30 = false;  // 30 fps for the rest of this session
+static bool g_probing = false;   // this window is a 60 fps test while normally capped at 30
+static int g_winsAt30 = 0;       // windows spent capped since the last check
+static int g_probeEvery = 3;     // windows between probes (grows when the phone is still too slow)
+static double g_lastAvgMs = 0, g_lastJankPct = 0, g_lastFps = 0;
 static void setFpsCap(int cap, const char* why) {
   int old = g_fpsCap.exchange(cap);
-  if (old != cap) rlog("perf: auto fps %d -> %d (%s, thermal %d, avg %.1fms jank %.1f%%)", old, cap, why, g_thermal.load(), g_lastAvgMs, g_lastJankPct);
+  if (old != cap) rlog("perf: auto fps %d -> %d (%s, thermal %d, fps %.1f avg %.1fms jank %.1f%% slow %d)", old, cap, why, g_thermal.load(), g_lastFps, g_lastAvgMs, g_lastJankPct, g_slowTotal);
   if (cap != 30) g_skipRender = false;
 }
-static void autoPerfReport(double avgMs, double jankPct, double medianMs, int framesInCap) {
-  g_lastAvgMs = avgMs; g_lastJankPct = jankPct;
-  if (!g_autoPerf) { setFpsCap(60, "auto off"); return; }
-  int cap = g_fpsCap.load(), th = g_thermal.load();
-  bool at30 = cap == 30;
-  bool bad = at30 ? (jankPct > 10.0) : (avgMs > 20.5 || jankPct > 6.0);
-  bool good = at30 ? (jankPct < 2.0 && th <= 1) : (avgMs < 17.6 && jankPct < 1.5 && th <= 1);
-  if (bad) { g_badWins++; g_goodWins = 0; } else if (good) { g_goodWins++; g_badWins = 0; } else g_badWins = 0;
-  if (!at30 && g_badWins >= 2) { g_badWins = 0; g_goodWins = 0; setFpsCap(30, "heavy frames"); }
-  else if (at30 && g_goodWins >= 8) { g_goodWins = 0; setFpsCap(60, "cool and smooth"); }
-  // Android thermal status 2 (moderate) or more: warm phone → run at 30 fps at once
-  if (th >= 2 && cap == 60) setFpsCap(30, "thermal");
-  (void)medianMs; (void)framesInCap;
+static void autoPerfReset() {
+  g_slowWins = 0; g_slowTotal = 0; g_locked30 = false; g_probing = false; g_winsAt30 = 0; g_probeEvery = 3;
+}
+static void autoPerfReport(double fpsShown, double avgMs, double jankPct) {
+  g_lastFps = fpsShown; g_lastAvgMs = avgMs; g_lastJankPct = jankPct;
+  if (!g_autoPerf) { if (g_fpsCap.load() != 60) setFpsCap(60, "auto off"); return; }
+  int cap = g_fpsCap.load();
+  bool hot = g_thermal.load() >= 2;
+  if (g_locked30) { if (cap != 30) setFpsCap(30, "slow 10 times"); return; }
+  if (cap == 30) {
+    if (g_probing) {  // the 60 fps test window just ended
+      g_probing = false;
+      bool ok = fpsShown >= 52.0 && jankPct < 3.0;
+      if (ok) { setFpsCap(60, "60 fps ok again"); g_slowWins = 0; g_winsAt30 = 0; g_probeEvery = 3; return; }
+      setFpsCap(30, "60 fps test failed");
+      g_winsAt30 = 0;
+      if (g_probeEvery < 12) g_probeEvery += 2;
+      return;
+    }
+    if (++g_winsAt30 >= g_probeEvery) {  // time for a test: try 60 fps for one window
+      g_winsAt30 = 0; g_probing = true;
+      setFpsCap(60, "testing 60 fps");
+    }
+    return;
+  }
+  // running at 60 fps
+  if (fpsShown < 30.0) {
+    g_slowWins++; g_slowTotal++;
+    if (g_slowTotal >= 10) { g_locked30 = true; setFpsCap(30, "slow 10 times"); return; }
+    if (hot && g_slowWins >= 2) { setFpsCap(30, "hot and slow"); g_winsAt30 = 0; g_probeEvery = 3; return; }
+  } else if (fpsShown >= 50.0 && jankPct < 3.0) {
+    g_slowWins = 0;  // smooth again
+  }
 }
 extern void audio_perf_take(long* n, double* avg_ms, double* max_ms);
 static long rssKb() {
@@ -193,9 +220,10 @@ void host_frame(SDL_Window* w) {
     VCounters vc = vfs_counters();
     char extra[128] = "";
     if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,err%llu heap=%zuMB", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, (unsigned long long)vc.errors, gheapUsed() >> 20);
+    double fpsShown = span > 0 ? presented / span : 0;
     rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
-         g_frames, span > 0 ? presented / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
-    autoPerfReport(avg, cnt ? 100.0 * jank / cnt : 0, p50, cnt);  // automatic performance: frame rate cap, never the resolution
+         g_frames, fpsShown, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
+    autoPerfReport(fpsShown, avg, cnt ? 100.0 * jank / cnt : 0);  // automatic performance: frameskip only when hot and slow
     logged = t; msi = 0; jank = 0; presented = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
@@ -235,15 +263,13 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGam
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetRenderScale(JNIEnv*, jclass, jint pct) { esSetRenderScale(pct); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetAutoPerf(JNIEnv*, jclass, jint on) {
   g_autoPerf = on != 0;
-  g_goodWins = g_badWins = 0;
+  autoPerfReset();
   rlog("auto performance %s", g_autoPerf.load() ? "on" : "off");
   if (!g_autoPerf) setFpsCap(60, "auto off");
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetThermal(JNIEnv*, jclass, jint status) {
   int old = g_thermal.exchange(status);
   if (old != status) rlog("perf: thermal status %d -> %d", old, status);
-  if (g_autoPerf && status >= 2 && g_fpsCap.load() == 60) setFpsCap(30, "thermal");
-  if (status >= 2) g_goodWins = 0;
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_GameActivity_nativeEffectiveScale(JNIEnv*, jclass) { return esEffectiveScale(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }
