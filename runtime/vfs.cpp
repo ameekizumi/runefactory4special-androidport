@@ -18,9 +18,11 @@ namespace fs = std::filesystem;
 struct VFile {
   sqfs::File* f = nullptr;
   uint64_t pos = 0;
+  std::string path;  // for the slow read log
 };
 
 std::mutex g_m;
+int g_slowLog = 0;  // slow read lines written so far (bounded, the log stays readable)
 std::string g_root, g_overlay, g_err;
 bool g_image = false;
 std::unordered_map<FILE*, VFile*> g_vfiles;  // our handles, keyed by the fake FILE* they hand to the game
@@ -154,6 +156,7 @@ FILE* vfs_open(const std::string& hostPath, const char* mode) {
     if (!sf) return nullptr;
     VFile* vf = new VFile();
     vf->f = sf;
+    vf->path = rel;
     FILE* tag = (FILE*)vf;
     g_vfiles[tag] = vf;
     return tag;
@@ -166,8 +169,14 @@ size_t vfs_read(void* buf, size_t n, FILE* f) {
   auto it = g_vfiles.find(f);
   if (it == g_vfiles.end()) return fread(buf, 1, n, f);
   VFile* vf = it->second;
+  auto t0 = std::chrono::steady_clock::now();
   uint64_t got = sqfs::read(vf->f, vf->pos, buf, n);
   vf->pos += got;
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  if (ms >= 25.0 && g_slowLog < 150) {  // slow reads are what makes the game stutter: name the file
+    g_slowLog++;
+    rlog("vfs: slow read %s off=%llu len=%llu got=%llu took=%.1fms", vf->path.c_str(), (unsigned long long)(vf->pos - got), (unsigned long long)n, (unsigned long long)got, ms);
+  }
   return (size_t)got;
 }
 
@@ -283,9 +292,9 @@ std::string vfs_summary() {
   if (!g_image) return g_root.empty() ? "no game folder set" : "game folder (not an image)";
   sqfs::Counters c = sqfs::counters();
   char b[360];
-  snprintf(b, sizeof b, "image %s %s blk=%u opens=%llu reads=%llu bytes=%.1fMB blocks=%llu meta=%llu frags=%llu lookups=%llu errors=%llu",
+  snprintf(b, sizeof b, "image %s %s blk=%u opens=%llu reads=%llu bytes=%.1fMB disk=%.1fMB blocks=%llu meta=%llu frags=%llu lookups=%llu errors=%llu",
            g_root.c_str(), sqfs::compressionName(), sqfs::blockSize(), (unsigned long long)c.opens, (unsigned long long)c.reads,
-           c.bytes / 1048576.0, (unsigned long long)c.blocks, (unsigned long long)c.metaBlocks, (unsigned long long)c.frags,
+           c.bytes / 1048576.0, c.diskBytes / 1048576.0, (unsigned long long)c.blocks, (unsigned long long)c.metaBlocks, (unsigned long long)c.frags,
            (unsigned long long)c.lookups, (unsigned long long)c.errors);
   return b;
 }
@@ -297,5 +306,6 @@ VCounters vfs_counters() {
   if (!g_image) return v;
   sqfs::Counters c = sqfs::counters();
   v.opens = c.opens; v.reads = c.reads; v.bytes = c.bytes; v.blocks = c.blocks; v.lookups = c.lookups; v.errors = c.errors;
+  v.diskBytes = c.diskBytes;
   return v;
 }

@@ -38,7 +38,7 @@ bool vfs_listdir(const std::string& hostPath, std::vector<VDirEntry>& out);
 
 struct VCounters {
   bool image = false;
-  uint64_t opens = 0, reads = 0, bytes = 0, blocks = 0, lookups = 0, errors = 0;
+  uint64_t opens = 0, reads = 0, bytes = 0, blocks = 0, lookups = 0, errors = 0, diskBytes = 0;
 };
 VCounters vfs_counters();  // how much the image has been used, for the log
 std::string vfs_summary();  // one log line with the image and its counters

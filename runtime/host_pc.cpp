@@ -12,6 +12,11 @@
 #include <string>
 #include <unicorn/unicorn.h>
 #include <vector>
+#include <atomic>
+// The PC test host does not use the phone's frame rate / frameskip helpers; the shims need them to link.
+std::atomic<int> g_fpsCap{60};
+std::atomic<bool> g_skipRender{false};
+void host_tick_end() {}
 u64 g_hostcallAddr, g_trapAddr;
 struct Region { u64 a; size_t n; };
 static std::vector<Region> g_regs;

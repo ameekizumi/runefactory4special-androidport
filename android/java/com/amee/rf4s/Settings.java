@@ -62,10 +62,12 @@ final class Settings {
         try { return Math.max(40, Math.min(100, (Integer.parseInt(get("render.scale", "100").trim()) + 2) / 5 * 5)); }
         catch (NumberFormatException e) { return 100; }
     }
-    /** FPS limit: "60" (default), "45", "30" or "15". */
+    /** FPS limit: "auto" (default), "60", "45", "30" or "15". Returns 0 for Auto. */
     int fpsLimit() {
-        String v = get("fps.limit", "60").trim();
-        return v.equals("15") || v.equals("30") || v.equals("45") ? Integer.parseInt(v) : 60;
+        String v = get("fps.limit", "auto").trim();
+        if (v.equals("15") || v.equals("30") || v.equals("45")) return Integer.parseInt(v);
+        if (v.equals("60")) return 60;
+        return 0;
     }
     private static String orientKey(String orient) { return "portrait".equals(orient) ? "portrait" : "landscape"; }
     private static String screenKey(String orient) { return "portrait".equals(orient) ? "portrait2" : "landscape"; }

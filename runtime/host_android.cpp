@@ -51,11 +51,17 @@ void rt_exit(int c) {
 }
 extern std::atomic<bool> g_paused;
 void comp_tick(int frame);
-// ---- FPS limit (manual setting: 15, 30, 45 or 60 fps). It works with frameskip so the game speed stays normal: the game
-// loop keeps running 60 ticks per second (logic at full rate), and only some ticks draw and present (60 -> all,
-// 45 -> 3 of 4, 30 -> half, 15 -> 1 of 4). The frame pattern uses an accumulator so the picture rate is steady.
-std::atomic<int> g_fpsCap{60};          // the FPS limit chosen in the settings
+// ---- shown frame rate with frameskip. The game loop always runs 60 ticks per second: the ticks that are skipped
+// still run the game logic and drop only their drawing (the screen draw calls are dropped in rt_gfx).
+//   fps.limit "auto" (0): hold 60 fps; when the loop misses the 60 Hz tick budget in two 5 s windows in a row, show 30
+//     fps (half the drawing) and try 60 fps again every few windows; stay at 60 when the test is fine. Works at every
+//     render resolution (it never changes the resolution).
+//   15/30/45/60: the shown frame rate stays fixed at that value (45 -> 3 of 4 ticks, 30 -> every 2nd, 15 -> 1 of 4).
+std::atomic<int> g_fpsCap{60};          // the frame rate the frameskip shows right now (15/30/45/60)
 std::atomic<bool> g_skipRender{false};  // next game tick runs its logic but draws nothing and does not present (frameskip)
+static std::atomic<int> g_fpsLimit{0};  // the player's setting: 0 = auto, else 15/30/45/60
+static std::atomic<int> g_fpsGen{1};    // bumped by nativeSetFpsLimit; host_frame applies the new setting on its next tick
+static int g_fpsGenSeen = 0, g_autoBad = 0, g_autoWait = 0, g_autoTest = 0, g_autoEvery = 2;
 extern void audio_perf_take(long* n, double* avg_ms, double* max_ms);
 static long rssKb() {
   FILE* f = fopen("/proc/self/status", "r");
@@ -117,8 +123,47 @@ static void pausePump() {
     usleep(10000);
   }
 }
+// Auto frame rate (see the globals above): one call per 5 s window, with the mean and the 95th percentile tick time.
+static void autoFpsSet(int cap, const char* why) {
+  int old = g_fpsCap.exchange(cap);
+  if (old != cap) rlog("perf: auto frameskip picture %d -> %d fps (%s)", old, cap, why);
+}
+static void autoFpsWindow(double avgMs, double p95Ms) {
+  if (g_fpsLimit.load() != 0) return;  // fixed frame rate chosen: nothing to decide
+  bool slow = avgMs > 18.3 || p95Ms > 24.0;  // the 16.7 ms tick budget is being missed
+  if (g_fpsCap.load() >= 60) {
+    if (g_autoTest) {  // this window ran at 60 fps as a test
+      g_autoTest = 0; g_autoBad = 0;
+      if (slow) { autoFpsSet(30, "60 fps test failed"); g_autoWait = g_autoEvery; g_autoEvery = std::min(g_autoEvery + 2, 12); }
+      else rlog("perf: auto frameskip 60 fps is fine again");
+    } else if (slow) {
+      if (++g_autoBad >= 2) { g_autoBad = 0; autoFpsSet(30, "ticks slower than 60/s"); g_autoWait = 2; g_autoEvery = 2; }
+    } else g_autoBad = 0;
+  } else if (g_autoWait > 0) g_autoWait--;
+  else { g_autoTest = 1; autoFpsSet(60, "testing 60 fps"); }
+}
+// Called at the end of every game tick by the SDL_GL_SwapWindow shim, after the picture was presented or skipped. It
+// holds the tick to a steady 60 Hz wall clock grid so the game logic always runs 60 times per second (normal game
+// speed) at every shown frame rate. The grid follows the tick's own slot, not the swap: eglSwapBuffers can block on
+// vsync while a frameskip tick does not, so pacing from the swap made a 30 fps picture run the game at ~50 ticks/s
+// (slow) and a 15 fps picture at ~110 ticks/s (fast).
+void host_tick_end() {
+  static double nextSlot = 0;
+  double t = now();
+  if (nextSlot == 0 || t - nextSlot > 0.25 || nextSlot - t > 0.25) nextSlot = t;  // first tick, after a pause or a long stall
+  nextSlot += 1.0 / 60.0;
+  double wait = nextSlot - t;
+  if (wait > 0.001) { timespec sl; sl.tv_sec = (time_t)wait; sl.tv_nsec = (long)((wait - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
+}
 void host_frame(SDL_Window* w) {
   comp_tick(g_frames); cheat_tick();
+  if (g_fpsGenSeen != g_fpsGen.load()) {  // the player changed the FPS limit setting
+    g_fpsGenSeen = g_fpsGen.load();
+    int lim = g_fpsLimit.load();
+    g_autoBad = 0; g_autoWait = 0; g_autoTest = 0; g_autoEvery = 2;
+    g_fpsCap = (lim == 15 || lim == 30 || lim == 45) ? lim : 60;
+    g_skipRender = false;
+  }
   static double t0 = now(), last = t0, prev = t0, logged = 0;
   static int n = 0;
   static int presented = 0;  // ticks that actually drew and presented (a frameskip tick does not)
@@ -144,7 +189,7 @@ void host_frame(SDL_Window* w) {
   if (dt > 0 && dt < 5) {
     float m = (float)(dt * 1000.0);
     if (msi < PERF_MAX) ms[msi++] = m;
-    // at the 30 fps cap a normal frame is 33 ms: janky means clearly slower than twice the 60 fps period
+    // the logic always runs on a 60 Hz grid: janky means clearly slower than the 60 fps period
     if (m > 33.4f && g_frames > 1) jank++;
     g_totalFrames++; g_worstFrameMs = std::max(g_worstFrameMs, m);
   }
@@ -167,10 +212,11 @@ void host_frame(SDL_Window* w) {
     double avg = cnt ? sum / cnt : 0, span = t - logged;
     VCounters vc = vfs_counters();
     char extra[128] = "";
-    if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,err%llu heap=%zuMB", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, (unsigned long long)vc.errors, gheapUsed() >> 20);
+    if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,rd%.1f,err%llu heap=%zuMB", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, vc.diskBytes / 1048576.0, (unsigned long long)vc.errors, gheapUsed() >> 20);
     double fpsShown = span > 0 ? presented / span : 0;
     rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
          g_frames, fpsShown, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
+    autoFpsWindow(avg, p95);
     logged = t; msi = 0; jank = 0; presented = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
@@ -209,10 +255,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JN
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetRenderScale(JNIEnv*, jclass, jint pct) { esSetRenderScale(pct); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetFpsLimit(JNIEnv*, jclass, jint fps) {
-  if (fps != 15 && fps != 30 && fps != 45) fps = 60;
-  int old = g_fpsCap.exchange(fps);
-  if (old != fps) rlog("perf: fps limit %d -> %d", old, fps);
-  if (fps >= 60) g_skipRender = false;
+  int lim = (fps == 15 || fps == 30 || fps == 45) ? fps : 0;  // 0 = Auto
+  int old = g_fpsLimit.exchange(lim);
+  if (old != lim) { if (lim == 0) rlog("perf: fps limit auto"); else rlog("perf: fps limit %d", lim); }
+  g_fpsGen.fetch_add(1);  // host_frame switches over on its next tick
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_GameActivity_nativeEffectiveScale(JNIEnv*, jclass) { return esEffectiveScale(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }

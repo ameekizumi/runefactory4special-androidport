@@ -195,9 +195,9 @@ final class SettingsUi {
             (b, checked) -> { set.set("fps", checked ? "on" : "off"); host.onSetting("fps"); });
         col.addView(fps.view);
         choiceControl(col, L.t("FPS limit", "Batas FPS"),
-            L.t("The game logic keeps its normal speed, only the picture updates less often",
-                "Logika game tetap berjalan normal, hanya gambarnya yang diperbarui lebih jarang"),
-            "fps.limit", new String[]{"60", "45", "30", "15"}, new String[]{"60 fps", "45 fps", "30 fps", "15 fps"});
+            L.t("Auto keeps 60 fps and only shows 30 fps (frameskip, game speed stays normal) while the phone cannot hold 60, then tries 60 again. A fixed value always shows that many frames. The resolution is not changed.",
+                "Otomatis memakai 60 fps dan hanya menampilkan 30 fps (frameskip, kecepatan game tetap normal) saat HP belum mampu 60, lalu mencoba 60 lagi. Nilai tetap selalu menampilkan sebanyak itu. Resolusi tidak diubah."),
+            "fps.limit", new String[]{"auto", "60", "45", "30", "15"}, new String[]{L.t("Auto", "Otomatis"), "60 fps", "45 fps", "30 fps", "15 fps"});
         if (host.inGame()) {
             col.addView(Ui.actionRow(a, L.t("Game & second screen layout", "Pemetaan layar game & layar kedua"),
                 L.t("Move and resize the game picture and the second screen (16:9 game, saved per orientation)",
@@ -305,7 +305,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.11 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.11 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.12 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.12 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

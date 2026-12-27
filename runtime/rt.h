@@ -93,8 +93,8 @@ void esPresentScaled(int drawableW, int drawableH);
 int esEffectiveScale();          // render scale in percent (the player's setting)
 bool esOnDefaultFramebuffer();   // the game draws to the screen (its own framebuffers must keep drawing on frameskip ticks)
 }
-// FPS limit (host_android.cpp): the player's setting 15/30/45/60 fps, frameskip keeps the game speed normal
-extern std::atomic<int> g_fpsCap;      // the chosen FPS limit
+// Shown frame rate (host_android.cpp): the player's setting Auto/15/30/45/60 fps, frameskip keeps the game speed normal
+extern std::atomic<int> g_fpsCap;      // the frame rate the frameskip shows right now (15/30/45/60)
 extern std::atomic<bool> g_skipRender; // this game tick draws nothing and does not present (frameskip keeps the game speed normal)
 int cheat_get(int id);
 i64 cheat_clock(i64 t);

@@ -39,7 +39,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     static native void nativeTouch(int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePauseGame(boolean paused);
     static native void nativeSetRenderScale(int percent);  // render resolution: the game draws into an offscreen buffer of percent% and it is stretched at swap time
-    static native void nativeSetFpsLimit(int fps);  // 15/30/45/60 fps: frameskip keeps the game speed normal
+    static native void nativeSetFpsLimit(int fps);  // 0 = Auto (auto frameskip), or 15/30/45/60 fps fixed: frameskip keeps the game speed normal
     static native int nativeEffectiveScale();  // render scale in percent (the player's setting)
     static native void nativeAppState(int state);  // bit 0 started, bit 1 surface ready, bit 2 window focus
     static native void nativeOnBackground();  // trims the file image caches while the app is away
@@ -758,7 +758,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (!set.portrait()) choice(l, L.t("Second screen", "Layar kedua"), "second", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
         else l.addView(Ui.note(this, L.t("Portrait mode shows the second screen under the game at all times.", "Mode potret selalu menampilkan layar kedua di bawah game.")));
         choice(l, L.t("Show frame rate", "Tampilkan FPS"), "fps", new String[]{"off", "on"}, new String[]{L.t("Off", "Mati"), L.t("On", "Nyala")});
-        choice(l, L.t("FPS limit", "Batas FPS"), "fps.limit", new String[]{"60", "45", "30", "15"}, new String[]{"60 fps", "45 fps", "30 fps", "15 fps"});
+        choice(l, L.t("FPS limit", "Batas FPS"), "fps.limit", new String[]{"auto", "60", "45", "30", "15"}, new String[]{L.t("Auto", "Otomatis"), "60 fps", "45 fps", "30 fps", "15 fps"});
         l.addView(Ui.actionRow(this, L.t("Controller layout", "Layout kontrol"), L.t("Move the buttons, change their size", "Geser tombol, ubah ukurannya"), v -> openLayoutPage(sc)));
         l.addView(Ui.actionRow(this, L.t("Game & second screen layout", "Pemetaan layar game & layar kedua"), L.t("Move and resize the game picture and the second screen", "Geser dan ubah ukuran gambar game dan layar kedua"), v -> openScreenMapEditor()));
         l.addView(Ui.sectionLabel(this, L.t("Appearance and more", "Tampilan dan lainnya")));

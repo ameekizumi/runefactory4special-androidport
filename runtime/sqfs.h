@@ -20,6 +20,7 @@ struct DirEntry {
 };
 struct Counters {
   uint64_t opens = 0, reads = 0, bytes = 0, blocks = 0, frags = 0, metaBlocks = 0, lookups = 0, dirReads = 0, errors = 0;
+  uint64_t diskBytes = 0;  // bytes actually read from the image (after readahead and before decompression)
 };
 
 // Both paths are plain device paths. Returns false with a readable reason when the image cannot be used.

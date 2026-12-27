@@ -14,6 +14,7 @@ void* glProc(const char*); extern bool g_es;
 #include <vector>
 int g_frames = 0;
 void host_frame(SDL_Window* w);  // called before each buffer swap
+void host_tick_end();             // called after the tick: presents or skipped, then holds the 60 Hz grid
 #ifdef _WIN32
 #define GLAPI_ __stdcall
 #else
@@ -325,26 +326,21 @@ void reg_gfx() {
   });
   DEF("SDL_GL_CreateContext", [](SDL_Window* w) { void* c = SDL_GL_CreateContext(w); g_glCtx = c; rlog("SDL_GL_CreateContext %p %s", c, c ? "" : SDL_GetError()); return c; });
   DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w);
-    // FPS limit with frameskip: a skipped tick already ran the game logic without drawing (its draw calls for the screen
-    // were dropped). No present here: hold the 60 Hz pace and let the next ticks draw and present, so the logic keeps 60
-    // ticks per second (game speed normal) while the picture follows the chosen limit (15/30/45 fps). The next tick's
-    // skip flag comes from an accumulator: 30 -> every 2nd tick, 45 -> 3 of 4, 15 -> 1 of 4.
-    static double lastSwap = 0;
+    // Frameskip: a skipped tick already ran the game logic without drawing (its screen draw calls were dropped), so it
+    // only presents nothing here. The next tick's skip flag comes from an accumulator, so the shown frames follow a
+    // steady pattern (30 -> every 2nd tick, 45 -> 3 of 4, 15 -> 1 of 4). host_tick_end() then holds the tick on the
+    // 60 Hz grid for the game speed, whichever picture rate is shown.
     static int skipPhase = 0, lastFps = 60;
-    auto monoNow = [] { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; };
     bool skipFrame = g_skipRender.load();
-    if (skipFrame) {
-      double target = lastSwap + 1.0 / 60.0, nowS = monoNow(), wait = target - nowS;
-      if (lastSwap > 0 && wait > 0.001) { timespec sl; sl.tv_sec = (time_t)wait; sl.tv_nsec = (long)((wait - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
-    } else if (cheat_show()) {
+    if (!skipFrame && cheat_show()) {
       if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); }
       SDL_GL_SwapWindow(w);
-      lastSwap = monoNow();
     }
     int fps = g_fpsCap.load();
     if (fps != lastFps) { lastFps = fps; skipPhase = 0; }
     if (fps >= 60) g_skipRender = false;
     else { skipPhase += fps; if (skipPhase >= 60) { skipPhase -= 60; g_skipRender = false; } else g_skipRender = true; }
+    host_tick_end();
   });
 #ifdef __ANDROID__
   DEF("SDL_SetWindowFullscreen", [](SDL_Window*, u32) { return 0; });
