@@ -44,6 +44,7 @@ final class Mods {
         boolean enabled;
         int files;
         boolean code;  // carries game code patches (CODE_FILE)
+        int patches;   // how many patch lines the code file has
     }
 
     private Mods() { }
@@ -106,6 +107,7 @@ final class Mods {
             File[] fs = d.listFiles();
             if (fs != null) for (File f : fs) if (f.isFile() && !f.getName().startsWith(".")) m.files++;
             m.code = new File(d, CODE_FILE).isFile();
+            if (m.code) m.patches = patchCount(new File(d, CODE_FILE));
             out.add(m);
         }
         return out;
@@ -118,6 +120,16 @@ final class Mods {
         StringBuilder s = new StringBuilder();
         for (Mod m : list(c)) if (m.enabled) { if (s.length() > 0) s.append(", "); s.append(m.name); }
         return s.length() == 0 ? "-" : s.toString();
+    }
+
+    /** Patch lines (anything but comments and empty lines) in a code mod's patch file. */
+    private static int patchCount(File f) {
+        int n = 0;
+        for (String line : readAll(f).split("\n")) {
+            String s = line.trim();
+            if (!s.isEmpty() && !s.startsWith("#")) n++;
+        }
+        return n;
     }
 
     /**
@@ -173,6 +185,15 @@ final class Mods {
         return out;
     }
 
+    /**
+     * Files a mod replaces at the root of Bundle (not inside 00_mods): the loose folder is mounted after the packed
+     * patch bundles, so only replacing the patch bundle itself (plus its Manifest entry) can change rf3.mc.
+     */
+    private static boolean bundleRoot(String name) {
+        String l = name.toLowerCase(Locale.ROOT);
+        return l.equals("manifest.plist") || l.equals("bundlepatch1.mbundle") || l.equals("bundlepatch2.mbundle");
+    }
+
     /** Loose folder laid over a .sqsh game image (files/mod_overlay), or "" when no mod is on. */
     static String overlayDir(Context c) {
         File ov = new File(c.getFilesDir(), "mod_overlay");
@@ -180,8 +201,10 @@ final class Mods {
         Map<String, String> l = links(c);
         if (l.isEmpty()) return "";
         File mods = new File(ov, "Bundle/00_mods");
-        if (!mods.mkdirs()) return "";
-        for (Map.Entry<String, String> e : l.entrySet()) link(new File(e.getValue()), new File(mods, e.getKey()));
+        File root = new File(ov, "Bundle");
+        if (!mods.mkdirs() || !root.mkdirs()) return "";
+        for (Map.Entry<String, String> e : l.entrySet())
+            link(new File(e.getValue()), new File(bundleRoot(e.getKey()) ? root : mods, e.getKey()));
         return ov.getAbsolutePath();
     }
 
@@ -208,6 +231,9 @@ final class Mods {
                     File[] in = f.listFiles();
                     if (in != null) for (File b : in) {
                         if (b.getName().equalsIgnoreCase("00_mods")) { origMods = b; continue; }
+                        boolean replaced = false;  // a mod replaces this root bundle file (Manifest.plist / bundlePatch*.mbundle)
+                        for (String k : modLinks.keySet()) if (bundleRoot(k) && k.equalsIgnoreCase(b.getName())) { replaced = true; break; }
+                        if (replaced) continue;
                         link(b, new File(dst, b.getName()));
                     }
                     File mods = new File(dst, "00_mods");
@@ -216,7 +242,8 @@ final class Mods {
                         File[] om = origMods.listFiles();
                         if (om != null) for (File m : om) if (!modLinks.containsKey(m.getName())) link(m, new File(mods, m.getName()));
                     }
-                    for (Map.Entry<String, String> e : modLinks.entrySet()) link(new File(e.getValue()), new File(mods, e.getKey()));
+                    for (Map.Entry<String, String> e : modLinks.entrySet())
+                        link(new File(e.getValue()), new File(bundleRoot(e.getKey()) ? dst : mods, e.getKey()));
                 } else {
                     link(f, new File(shadow, name));
                 }
@@ -279,7 +306,8 @@ final class Mods {
         o.remove(dir.getName());
         o.add(dir.getName());  // lowest priority at first, so it cannot silently cover a mod the player already had
         setOrder(c, o);
-        return new String[]{dir.getName(), title, String.valueOf(count)};
+        File code = new File(dir, CODE_FILE);
+        return new String[]{dir.getName(), title, String.valueOf(count), code.isFile() ? String.valueOf(patchCount(code)) : ""};
     }
 
     static void remove(Context c, String id) { remove(c, id, false); }

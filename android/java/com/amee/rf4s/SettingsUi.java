@@ -251,8 +251,15 @@ final class SettingsUi {
             head.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout tx = Ui.column(a);
             tx.addView(Ui.medium(a, m.name, 16, Ui.TEXT));
-            TextView sub = Ui.text(a, L.t(m.files + (m.files == 1 ? " file" : " files") + (m.code ? " · code" : "") + " · priority " + (pos + 1) + (pos == 0 ? " (wins)" : ""),
-                m.files + " file" + (m.code ? " · kode" : "") + " · urutan " + (pos + 1) + (pos == 0 ? " (tertinggi)" : "")), 13, Ui.DIM);
+            String whatEn = m.files > 0 ? m.files + (m.files == 1 ? " file" : " files") : "";
+            String whatId = m.files > 0 ? m.files + " file" : "";
+            if (m.code) {
+                whatEn += (whatEn.isEmpty() ? "" : " · ") + m.patches + (m.patches == 1 ? " code patch" : " code patches");
+                whatId += (whatId.isEmpty() ? "" : " · ") + m.patches + " patch kode";
+            }
+            if (whatEn.isEmpty()) { whatEn = "0 files"; whatId = "0 file"; }
+            TextView sub = Ui.text(a, L.t(whatEn + " · priority " + (pos + 1) + (pos == 0 ? " (wins)" : ""),
+                whatId + " · urutan " + (pos + 1) + (pos == 0 ? " (tertinggi)" : "")), 13, Ui.DIM);
             sub.setPadding(0, Ui.dp(a, 3), 0, 0);
             tx.addView(sub);
             head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));

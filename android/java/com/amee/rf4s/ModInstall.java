@@ -34,7 +34,7 @@ final class ModInstall {
                 if (in == null) throw new IOException("cannot read the file");
                 String[] r = Mods.install(a, in, name);
                 ok = true;
-                msg = L.t("Mod installed: ", "Mod terpasang: ") + r[1] + " (" + r[2] + L.t(" files)", " file)");
+                msg = L.t("Mod installed: ", "Mod terpasang: ") + r[1] + " (" + (r.length > 3 && !r[3].isEmpty() ? L.t(r[3] + (r[3].equals("1") ? " code patch)" : " code patches)"), r[3] + " patch kode)") : r[2] + L.t(" files)", " file)"));
             } catch (Exception e) {
                 msg = L.t("Install failed: ", "Pemasangan gagal: ") + e.getMessage();
             }
