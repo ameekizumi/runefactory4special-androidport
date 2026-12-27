@@ -111,6 +111,9 @@ static int g_mapLog; static u32 boundBuffer(u32 t);
 // rate, so the game speed stays normal while the screen is updated 30 times a second.
 static bool skipDrawCall(const std::string& real) {
   if (!g_skipRender.load(std::memory_order_relaxed)) return false;
+  // Only the picture for the screen is dropped. Draws into the game's own framebuffers (text/glyph atlases, render
+  // targets, cached UI canvases) must always go through: dropping them lost glyphs and left dialogs nearly empty.
+  if (!esOnDefaultFramebuffer()) return false;
   return real == "glDrawArrays" || real == "glDrawElements" || real == "glDrawRangeElements" || real == "glDrawArraysInstanced" || real == "glDrawElementsInstanced" || real == "glClear";
 }
 template <class R, class... A> static void glf(const char* n, R (*)(A...)) {

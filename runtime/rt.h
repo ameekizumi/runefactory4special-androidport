@@ -91,6 +91,7 @@ void esSetRenderScale(int percent);
 void esResetRenderTarget();
 void esPresentScaled(int drawableW, int drawableH);
 int esEffectiveScale();          // render scale in percent (the player's setting)
+bool esOnDefaultFramebuffer();   // the game draws to the screen (its own framebuffers must keep drawing on frameskip ticks)
 }
 // automatic performance (host_android.cpp): frame rate cap 60 or 30 fps, never touches the render scale
 extern std::atomic<int> g_fpsCap;      // 60 (normal) or 30 (when the phone is warm or frames drop)

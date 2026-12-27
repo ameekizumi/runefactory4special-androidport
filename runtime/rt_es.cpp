@@ -429,6 +429,9 @@ extern "C" void esSetRenderScale(int percent) {
   if (std::fabs(before - g_outScale) < 0.005f) rlog("render scale set to %d%%", percent);
 }
 extern "C" int esEffectiveScale() { return (int)std::lround(g_outScale * 100); }
+// True while the game is drawing to the screen (the default framebuffer). Draws into its own framebuffers (glyph
+// atlases, render targets) must never be skipped: a frameskip tick only drops the main picture.
+extern "C" bool esOnDefaultFramebuffer() { return C.fbDraw == 0; }
 // Called when the GL context was bound to the window again: the offscreen target has to be made anew.
 extern "C" void esResetRenderTarget() { esDestroyScaleTarget(); g_scaleDirty = true; C.vpKnown = false; C.scKnown = false; }
 // Called right before the window is swapped: stretches the offscreen picture over the window when scaling is on.
