@@ -190,13 +190,14 @@ final class SettingsUi {
                 set.second(), (b, checked) -> { set.set("second", checked ? "on" : "off"); host.onSetting("second"); });
             second.toggle.setEnabled(hasSecond || set.second());
             col.addView(second.view);
-        } else {
-            col.addView(Ui.note(a, L.t("Portrait mode shows the second screen under the game at all times.",
-                "Mode potret selalu menampilkan layar kedua di bawah game.")));
         }
         Ui.ToggleRow fps = Ui.toggleRow(a, L.t("Show frame rate", "Tampilkan FPS"), null, set.get("fps", "off").equals("on"),
             (b, checked) -> { set.set("fps", checked ? "on" : "off"); host.onSetting("fps"); });
         col.addView(fps.view);
+        choiceControl(col, L.t("FPS limit", "Batas FPS"),
+            L.t("The game logic keeps its normal speed, only the picture updates less often",
+                "Logika game tetap berjalan normal, hanya gambarnya yang diperbarui lebih jarang"),
+            "fps.limit", new String[]{"60", "45", "30", "15"}, new String[]{"60 fps", "45 fps", "30 fps", "15 fps"});
         if (host.inGame()) {
             col.addView(Ui.actionRow(a, L.t("Game & second screen layout", "Pemetaan layar game & layar kedua"),
                 L.t("Move and resize the game picture and the second screen (16:9 game, saved per orientation)",
@@ -209,21 +210,13 @@ final class SettingsUi {
         // look
         col.addView(Ui.sectionLabel(a, L.t("Appearance", "Tampilan")));
         choiceControl(col, L.t("Screen orientation", "Orientasi layar"),
-            L.t("Portrait puts the second screen under the game", "Mode potret menaruh layar kedua di bawah game"),
+            set.portrait() ? L.t("Portrait mode always shows the second screen under the game.", "Mode potret selalu menampilkan layar kedua di bawah game.")
+                : L.t("Portrait puts the second screen under the game", "Mode potret menaruh layar kedua di bawah game"),
             "orient", new String[]{"landscape", "portrait"}, new String[]{L.t("Landscape", "Lanskap"), L.t("Portrait", "Potret")});
         sliderControl(col, L.t("Render resolution", "Resolusi render"),
             L.t("Lower draws at a smaller size and stretches it over the picture: cooler phone, steadier frames when warm",
                 "Lebih rendah menggambar di ukuran lebih kecil lalu diregangkan ke seluruh gambar: HP lebih dingin, frame lebih stabil saat panas"),
             "render.scale", 40, 100, 5);
-        Ui.ToggleRow perfAuto = Ui.toggleRow(a, L.t("Automatic performance", "Performa otomatis"),
-            L.t("Runs the game at 30 fps while the phone is warm or frames drop, 60 fps when cool and smooth. The render resolution is not changed",
-                "Menjalankan game 30 fps saat HP panas atau frame turun, 60 fps saat dingin dan lancar. Resolusi render tidak diubah"), set.perfAuto(), null);
-        perfAuto.toggle.setOnCheckedChangeListener((b, checked) -> {
-            if (checked == set.perfAuto()) return;
-            set.set("perf.auto", checked ? "on" : "off");
-            host.onSetting("perf.auto");
-        });
-        col.addView(perfAuto.view);
         col.addView(Ui.choiceRow(a, L.t("Theme color", "Warna tema"), L.t("Color of this app and its menus", "Warna aplikasi ini dan menunya"),
             Theme.label(set), v -> Theme.pick(a, set, () -> { Ui.apply(set); host.onRebuild(); })).view);
         col.addView(Ui.choiceRow(a, L.t("Language", "Bahasa"), L.t("Language of this app, not the game", "Bahasa aplikasi ini, bukan bahasanya game"),
@@ -312,7 +305,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.10 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.10 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.11 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.11 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 
