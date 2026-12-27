@@ -3,6 +3,7 @@
 #include "vfs.h"
 #include "sqfs.h"
 #include <SDL.h>
+#include <atomic>
 #include <android/log.h>
 #include <algorithm>
 #include <atomic>
@@ -50,6 +51,34 @@ void rt_exit(int c) {
 }
 extern std::atomic<bool> g_paused;
 void comp_tick(int frame);
+// ---- automatic performance: the frame rate (not the render resolution) is lowered while the phone is warm or
+// frames drop. 60 fps normally; 30 fps when the Android thermal status says the phone is heating up or two 5 s
+// windows in a row were bad (average frame time above 20.5 ms or more than 6% janky frames). With a 30 fps cap the
+// swap sleeps so the whole game loop (logic + drawing) runs half as often: about half the CPU and GPU work per second,
+// which is what actually cools the phone. Back to 60 fps after eight good windows (jank under 2%, thermal light or less).
+std::atomic<int> g_fpsCap{60};
+std::atomic<bool> g_autoPerf{true};
+static std::atomic<int> g_thermal{0};
+static int g_goodWins = 0, g_badWins = 0;
+static double g_lastAvgMs = 0, g_lastJankPct = 0;
+static void setFpsCap(int cap, const char* why) {
+  int old = g_fpsCap.exchange(cap);
+  if (old != cap) rlog("perf: auto fps %d -> %d (%s, thermal %d, avg %.1fms jank %.1f%%)", old, cap, why, g_thermal.load(), g_lastAvgMs, g_lastJankPct);
+}
+static void autoPerfReport(double avgMs, double jankPct, double medianMs, int framesInCap) {
+  g_lastAvgMs = avgMs; g_lastJankPct = jankPct;
+  if (!g_autoPerf) { setFpsCap(60, "auto off"); return; }
+  int cap = g_fpsCap.load(), th = g_thermal.load();
+  bool at30 = cap == 30;
+  bool bad = at30 ? (jankPct > 10.0) : (avgMs > 20.5 || jankPct > 6.0);
+  bool good = at30 ? (jankPct < 2.0 && th <= 1) : (avgMs < 17.6 && jankPct < 1.5 && th <= 1);
+  if (bad) { g_badWins++; g_goodWins = 0; } else if (good) { g_goodWins++; g_badWins = 0; } else g_badWins = 0;
+  if (!at30 && g_badWins >= 2) { g_badWins = 0; g_goodWins = 0; setFpsCap(30, "heavy frames"); }
+  else if (at30 && g_goodWins >= 8) { g_goodWins = 0; setFpsCap(60, "cool and smooth"); }
+  // Android thermal status 2 (moderate) or more: warm phone → run at 30 fps at once
+  if (th >= 2 && cap == 60) setFpsCap(30, "thermal");
+  (void)medianMs; (void)framesInCap;
+}
 extern void audio_perf_take(long* n, double* avg_ms, double* max_ms);
 static long rssKb() {
   FILE* f = fopen("/proc/self/status", "r");
@@ -136,7 +165,8 @@ void host_frame(SDL_Window* w) {
   if (dt > 0 && dt < 5) {
     float m = (float)(dt * 1000.0);
     if (msi < PERF_MAX) ms[msi++] = m;
-    if (m > 33.4f && g_frames > 1) jank++;
+    // at the 30 fps cap a normal frame is 33 ms: janky means clearly slower than twice the 60 fps period
+    if (m > (g_fpsCap.load() == 30 ? 66.7f : 33.4f) && g_frames > 1) jank++;
     g_totalFrames++; g_worstFrameMs = std::max(g_worstFrameMs, m);
   }
   n++;
@@ -161,7 +191,7 @@ void host_frame(SDL_Window* w) {
     if (vc.image) snprintf(extra, sizeof extra, " sqfs=op%llu,mb%.1f,err%llu heap=%zuMB", (unsigned long long)(vc.opens + vc.reads), vc.bytes / 1048576.0, (unsigned long long)vc.errors, gheapUsed() >> 20);
     rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
          g_frames, span > 0 ? 1000.0 * cnt / span : 0, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
-    esPerfReport(avg, cnt ? 100.0 * jank / cnt : 0);  // automatic performance: draw smaller while warm or stuttering
+    autoPerfReport(avg, cnt ? 100.0 * jank / cnt : 0, p50, cnt);  // automatic performance: frame rate cap, never the resolution
     logged = t; msi = 0; jank = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
@@ -199,8 +229,18 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JN
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativePauseGame(JNIEnv*, jclass, jboolean p) { g_paused = p; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetRenderScale(JNIEnv*, jclass, jint pct) { esSetRenderScale(pct); }
-extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetAutoPerf(JNIEnv*, jclass, jint on) { esSetAutoPerf(on); }
-extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetThermal(JNIEnv*, jclass, jint status) { esSetThermal(status); }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetAutoPerf(JNIEnv*, jclass, jint on) {
+  g_autoPerf = on != 0;
+  g_goodWins = g_badWins = 0;
+  rlog("auto performance %s", g_autoPerf.load() ? "on" : "off");
+  if (!g_autoPerf) setFpsCap(60, "auto off");
+}
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetThermal(JNIEnv*, jclass, jint status) {
+  int old = g_thermal.exchange(status);
+  if (old != status) rlog("perf: thermal status %d -> %d", old, status);
+  if (g_autoPerf && status >= 2 && g_fpsCap.load() == 60) setFpsCap(30, "thermal");
+  if (status >= 2) g_goodWins = 0;
+}
 extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_GameActivity_nativeEffectiveScale(JNIEnv*, jclass) { return esEffectiveScale(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeOnBackground(JNIEnv*, jclass) { sqfs::trim(); }

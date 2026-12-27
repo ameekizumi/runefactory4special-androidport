@@ -406,15 +406,10 @@ static const char* GLAPI_ esGetString(U n) {
   if (n == 0x8B8C) return "1.50";
   return p(n);
 }
-// ---- automatic performance: while the phone gets warm or frames drop, the picture is drawn smaller; when it is
-// cool and smooth again the scale climbs back towards the player's setting (never above it).
+// ---- render resolution (player's setting only; the automatic performance mode changes the frame rate, not this)
 static float g_userScale = 1.0f;    // the player's setting (render.scale)
-static float g_autoFactor = 1.0f;   // 0.5 .. 1.0, changed by the automatic mode
-static bool g_autoPerf = true;
-static int g_thermal = 0;           // Android PowerManager thermal status: 0 none, 1 light, 2 moderate, 3 severe ...
-static int g_goodStreak = 0, g_badStreak = 0;
 static void esApplyScale() {
-  float s = g_userScale * g_autoFactor;
+  float s = g_userScale;
   if (s > 1.0f) s = 1.0f;
   if (s < 0.30f) s = 0.30f;
   if (std::fabs(s - g_outScale) < 0.005f) return;
@@ -422,48 +417,18 @@ static void esApplyScale() {
   g_outScale = s;
   g_scaleDirty = true;  // the offscreen target is rebuilt on the GL thread at the next viewport / swap (this may be called from Java)
   C.vpKnown = false; C.scKnown = false;
-  rlog("render scale %d%% -> %d%% (setting %d%%, auto factor %d%%, thermal %d)", oldPct, pct, (int)std::lround(g_userScale * 100), (int)std::lround(g_autoFactor * 100), g_thermal);
+  rlog("render scale %d%% -> %d%%", oldPct, pct);
 }
-// Called from Java (nativeSetRenderScale): 40..100 percent, the player's setting.
+// Called from Java (nativeSetRenderScale): 40..100 percent.
 extern "C" void esSetRenderScale(int percent) {
   if (percent > 100) percent = 100;
   if (percent < 40) percent = 40;
   g_userScale = percent / 100.0f;
   float before = g_outScale;
   esApplyScale();
-  if (std::fabs(before - g_outScale) < 0.005f) rlog("render scale set to %d%% (auto factor %d%%, thermal %d)", percent, (int)std::lround(g_autoFactor * 100), g_thermal);
-}
-extern "C" void esSetAutoPerf(int on) {
-  g_autoPerf = on != 0;
-  g_goodStreak = g_badStreak = 0;
-  if (!g_autoPerf) g_autoFactor = 1.0f;
-  rlog("auto performance %s (scale setting %d%%)", g_autoPerf ? "on" : "off", (int)std::lround(g_userScale * 100));
-  esApplyScale();
-}
-extern "C" void esSetThermal(int status) {
-  g_thermal = status;
-  if (!g_autoPerf) return;
-  float cap = status >= 3 ? 0.55f : status == 2 ? 0.70f : status == 1 ? 0.85f : 1.0f;
-  if (g_autoFactor > cap) { g_autoFactor = cap; g_badStreak = 0; esApplyScale(); }
+  if (std::fabs(before - g_outScale) < 0.005f) rlog("render scale set to %d%%", percent);
 }
 extern "C" int esEffectiveScale() { return (int)std::lround(g_outScale * 100); }
-extern "C" void esPerfReport(double avgMs, double jankPct) {
-  if (!g_autoPerf) return;
-  double thermalCap = g_thermal >= 3 ? 0.55 : g_thermal == 2 ? 0.70 : g_thermal == 1 ? 0.85 : 1.0;
-  bool bad = avgMs > 20.5 || jankPct > 6.0;
-  bool good = avgMs < 17.6 && jankPct < 1.5 && g_thermal <= 1;
-  if (bad) { g_badStreak++; g_goodStreak = 0; } else if (good) { g_goodStreak++; g_badStreak = 0; } else g_badStreak = 0;
-  float old = g_autoFactor;
-  if (g_badStreak >= 2) { g_autoFactor -= (avgMs > 30 || jankPct > 15) ? 0.15f : 0.07f; g_badStreak = 0; }
-  if (g_goodStreak >= 8) { g_autoFactor += 0.05f; g_goodStreak = 0; }
-  if (g_autoFactor > thermalCap) g_autoFactor = (float)thermalCap;
-  if (g_autoFactor < 0.5f) g_autoFactor = 0.5f;
-  if (g_autoFactor > 1.0f) g_autoFactor = 1.0f;
-  if (std::fabs(g_autoFactor - old) > 0.005f) {
-    rlog("perf: auto render scale factor %d%% -> %d%% (avg %.1fms jank %.1f%% thermal %d)", (int)std::lround(old * 100), (int)std::lround(g_autoFactor * 100), avgMs, jankPct, g_thermal);
-    esApplyScale();
-  }
-}
 // Called when the GL context was bound to the window again: the offscreen target has to be made anew.
 extern "C" void esResetRenderTarget() { esDestroyScaleTarget(); g_scaleDirty = true; C.vpKnown = false; C.scKnown = false; }
 // Called right before the window is swapped: stretches the offscreen picture over the window when scaling is on.

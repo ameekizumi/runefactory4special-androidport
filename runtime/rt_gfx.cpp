@@ -314,7 +314,19 @@ void reg_gfx() {
     return r;
   });
   DEF("SDL_GL_CreateContext", [](SDL_Window* w) { void* c = SDL_GL_CreateContext(w); g_glCtx = c; rlog("SDL_GL_CreateContext %p %s", c, c ? "" : SDL_GetError()); return c; });
-  DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w); if (cheat_show()) { if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); } SDL_GL_SwapWindow(w); } });
+  DEF("SDL_GL_SwapWindow", [](SDL_Window* w) { g_frames++; if (g_frames == 5 && g_es && getenv("RT_TEXTEST")) esTexTest(); static const bool vt = getenv("RT_VT") != nullptr; if (vt) { if (g_frames == 1) SDL_GL_SetSwapInterval(0); static float au[1600]; audioMix(nullptr, (Uint8*)au, 6400); } host_frame(w); if (cheat_show()) { if (g_es) { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); esPresentScaled(dw, dh); }
+    // automatic performance at 30 fps: hold the frame until the first vsync has passed (~20 ms since the last swap), so the
+    // swap below lands on the second vsync: a steady 30 fps. The whole game loop waits here, so logic and drawing both run
+    // half as often (the game uses real time for its deltas, so the game speed stays normal) and about half the heat.
+    static double lastSwap = 0;
+    if (g_autoPerf) {
+      timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double nowS = ts.tv_sec + ts.tv_nsec * 1e-9;
+      double aim = (g_fpsCap.load() == 30 ? 0.021 : 0.004) - (nowS - lastSwap);
+      if (lastSwap > 0 && g_fpsCap.load() == 30 && aim > 0.002) { timespec sl; sl.tv_sec = (time_t)aim; sl.tv_nsec = (long)((aim - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
+    }
+    SDL_GL_SwapWindow(w);
+    { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); lastSwap = ts.tv_sec + ts.tv_nsec * 1e-9; }
+  } });
 #ifdef __ANDROID__
   DEF("SDL_SetWindowFullscreen", [](SDL_Window*, u32) { return 0; });
 #else

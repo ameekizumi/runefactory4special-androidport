@@ -216,8 +216,8 @@ final class SettingsUi {
                 "Lebih rendah menggambar di ukuran lebih kecil lalu diregangkan ke seluruh gambar: HP lebih dingin, frame lebih stabil saat panas"),
             "render.scale", 40, 100, 5);
         Ui.ToggleRow perfAuto = Ui.toggleRow(a, L.t("Automatic performance", "Performa otomatis"),
-            L.t("Draws smaller while the phone is warm or frames drop, back up when smooth again",
-                "Mengecilkan gambar saat HP panas atau frame turun, naik lagi saat lancar"), set.perfAuto(), null);
+            L.t("Runs the game at 30 fps while the phone is warm or frames drop, 60 fps when cool and smooth. The render resolution is not changed",
+                "Menjalankan game 30 fps saat HP panas atau frame turun, 60 fps saat dingin dan lancar. Resolusi render tidak diubah"), set.perfAuto(), null);
         perfAuto.toggle.setOnCheckedChangeListener((b, checked) -> {
             if (checked == set.perfAuto()) return;
             set.set("perf.auto", checked ? "on" : "off");
@@ -312,7 +312,7 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.6 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.6 · Port Android Rune Factory 4 Special")));
+        col.addView(Ui.note(a, L.t("Game version 0.10.7 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.7 · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
 

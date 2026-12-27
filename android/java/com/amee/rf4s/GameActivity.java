@@ -984,8 +984,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         card.addView(s, new LinearLayout.LayoutParams(-1, -2));
         l.addView(card);
         Ui.ToggleRow auto = Ui.toggleRow(this, L.t("Automatic performance", "Performa otomatis"),
-            L.t("Draws smaller while the phone is warm or frames drop, back up when smooth again",
-                "Mengecilkan gambar saat HP panas atau frame turun, naik lagi saat lancar"), set.perfAuto(), null);
+            L.t("30 fps while the phone is warm or frames drop, 60 fps when cool and smooth. Resolution is not changed",
+                "30 fps saat HP panas atau frame turun, 60 fps saat dingin dan lancar. Resolusi tidak diubah"), set.perfAuto(), null);
         auto.toggle.setOnCheckedChangeListener((b, checked) -> {
             if (checked == set.perfAuto()) return;
             set.set("perf.auto", checked ? "on" : "off");
@@ -994,12 +994,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         l.addView(auto.view);
     }
     private String scaleTitle(int settingPct) {
-        String title = L.t("Render resolution: ", "Resolusi render: ") + settingPct + "%";
-        if (set.perfAuto()) {
-            int eff = nativeEffectiveScale();
-            if (eff > 0 && eff != settingPct) title += L.t(" (now ", " (sekarang ") + eff + "%)";
-        }
-        return title;
+        return L.t("Render resolution: ", "Resolusi render: ") + settingPct + "%";
     }
     private void opacity(LinearLayout l, View dim) {
         LinearLayout card = Ui.card(this);

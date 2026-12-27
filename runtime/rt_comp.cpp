@@ -231,17 +231,14 @@ bool comp_picture(const std::string& name, int& w, int& h, std::vector<u8>& px) 
   return true;
 }
 
-// ---- pictures made ready for the second screen: turned upright, cut to what is visible when asked, and enlarged smoothly.
-// The originals are small (32 to 512 pixels), so they are enlarged here with a sharp cubic filter instead of on the screen.
+// ---- pictures made ready for the second screen: turned upright, cut to what is visible when asked, and enlarged with
+// sharp pixels (nearest neighbour) so small sprites keep their pixel look instead of being blurred.
 static std::vector<float> enlarge(const std::vector<float>& a, int w, int h, int k, bool across) {
   int W = across ? w * k : w, H = across ? h : h * k; std::vector<float> o((size_t)W * H * 4);
-  for (int d = 0; d < (across ? W : H); d++) {
-    float c = (d + 0.5f) / k - 0.5f; int i = (int)std::floor(c); float t = c - i, B = 0.0f, C = 0.6f, wt[4];
-    for (int j = 0; j < 4; j++) { float x = std::fabs(t - (j - 1)); wt[j] = x < 1 ? ((12 - 9 * B - 6 * C) * x * x * x + (-18 + 12 * B + 6 * C) * x * x + 6 - 2 * B) / 6 : x < 2 ? ((-B - 6 * C) * x * x * x + (6 * B + 30 * C) * x * x + (-12 * B - 48 * C) * x + 8 * B + 24 * C) / 6 : 0; }
-    for (int e = 0; e < (across ? H : W); e++) {
-      float* q = &o[(across ? (size_t)e * W + d : (size_t)d * W + e) * 4];
-      for (int j = 0; j < 4; j++) { int s = std::clamp(i + j - 1, 0, (across ? w : h) - 1); const float* v = &a[(across ? (size_t)e * w + s : (size_t)s * w + e) * 4]; for (int z = 0; z < 4; z++) q[z] += v[z] * wt[j]; }
-    }
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+    int sx = across ? std::min(w - 1, x / k) : x, sy = across ? y : std::min(h - 1, y / k);
+    const float* v = &a[((size_t)sy * w + sx) * 4]; float* q = &o[((size_t)y * W + x) * 4];
+    for (int z = 0; z < 4; z++) q[z] = v[z];
   }
   return o;
 }

@@ -60,7 +60,8 @@ final class SecondScreen extends Presentation {
             @Override protected int sizeOf(String k, Art v) { return v.bitmap.getByteCount(); }
         };
         private final HashSet<String> asked = new HashSet<>();
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        // FILTER_BITMAP_FLAG is off on purpose: pictures on the second screen stay pixel-sharp when stretched (nearest neighbour)
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         private final Typeface[] faces = {Typeface.create("sans-serif", Typeface.NORMAL), Typeface.create("sans-serif-medium", Typeface.BOLD), Typeface.create("sans-serif", Typeface.ITALIC)};
         private final RectF r = new RectF();

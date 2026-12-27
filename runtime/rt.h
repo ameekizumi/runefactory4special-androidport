@@ -1,6 +1,7 @@
 // Runtime that stands in for Windows underneath the translated game. Shared by the PC test host and the Android app.
 #pragma once
 #include "../recomp/recomp.h"
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -89,10 +90,10 @@ extern "C" {
 void esSetRenderScale(int percent);
 void esResetRenderTarget();
 void esPresentScaled(int drawableW, int drawableH);
-void esSetAutoPerf(int on);      // automatic performance mode (draw smaller while warm / stuttering)
-void esSetThermal(int status);   // Android PowerManager thermal status
-int esEffectiveScale();          // the scale really used in percent (setting * auto factor)
-void esPerfReport(double avgMs, double jankPct);  // one line per 5 s window from the frame timer
+int esEffectiveScale();          // render scale in percent (the player's setting)
 }
+// automatic performance (host_android.cpp): frame rate cap 60 or 30 fps, never touches the render scale
+extern std::atomic<int> g_fpsCap;      // 60 (normal) or 30 (when the phone is warm or frames drop)
+extern std::atomic<bool> g_autoPerf;
 int cheat_get(int id);
 i64 cheat_clock(i64 t);
