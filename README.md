@@ -227,10 +227,14 @@ Expressions: numbers, `"strings"`, variables, `+ - * / %`, `== != < <= > >=`, `&
 
 ```
 on mapchange:
+  map = player().map
   n = 0
   for s in 3, 4:
     p = party(s)
     if p != 0:
+      if p.map != map:
+        p.map = map
+      end
       if dist2(p, player()) > tiles(8) * tiles(8):
         if n == 0:
           p.x = player().x + tiles(1)
@@ -239,8 +243,16 @@ on mapchange:
         end
         p.y = player().y
         p.z = player().z
-        log("party mod: rekan", s, "ditarik dekat pemain")
         n = n + 1
+      end
+      ch = p.char
+      if ch < 48:
+        rec = peek64(guest(0xe9c490) + 8 * ch)
+        if rec != 0:
+          poke16(rec + 188, map)
+          poke32(rec + 192, p.x)
+          poke32(rec + 196, p.y)
+        end
       end
     end
   end

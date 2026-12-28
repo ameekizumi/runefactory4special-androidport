@@ -15,7 +15,8 @@
 // Expressions: numbers (0x.. ok), "strings", variables, + - * / %, == != < <= > >=, && ||, !, unary -,
 //              field access on an actor pointer value:  .x .y .z .map .char   (addresses actor+0x58/5c/60/54/8)
 // Builtins:    player()  party(i)  tiles(n)  dist2(a,b)  abs(n)  min(a,b)  max(a,b)
-//              peek8/16/32(addr)  poke8/16/32(addr, val)   log(a, b, "text", ...)
+//              peek8/16/32(addr) peek64(addr) poke8/16/32(addr, val) guest(rva)   log(a, b, "text", ...)
+//              (pointer fields: party(i), player() return absolute guest addresses; guest(rva) = 0x140000000 + rva)
 // Every event body has a step limit (300000 statements) so a wrong script cannot hang the game.
 #include "rt.h"
 #include <cstdint>
@@ -339,8 +340,10 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
   if (n == "abs") { i64 v = A(0); return v < 0 ? -v : v; }
   if (n == "min") { i64 x = A(0), y = A(1); return x < y ? x : y; }
   if (n == "max") { i64 x = A(0), y = A(1); return x > y ? x : y; }
+  if (n == "guest") return (i64)(Recomp::BASE + (u64)A(0));       // absolute guest address of an RF4S.exe RVA
   if (n == "peek32") return rd32((u64)A(0));
   if (n == "peek16") return rd16((u64)A(0));
+  if (n == "peek64") { u64 a = (u64)A(0); return greadable(a) ? (i64)*(u64*)a : 0; }
   if (n == "peek8") return rd8((u64)A(0));
   if (n == "poke32") { wr32((u64)A(0), A(1)); return 0; }
   if (n == "poke16") { wr16((u64)A(0), A(1)); return 0; }
