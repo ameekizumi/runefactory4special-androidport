@@ -3,11 +3,13 @@
 // as the argument rtmods=<path>). With no such mod the app does nothing at all.
 //
 // Line syntax (one rule per line, '#' starts a comment, tokens are space separated):
-//   teleport_far slots=<i>[,<j>...] tiles=<n> when=<mapchange|always>
+//   teleport_far slots=<i>[,<j>...] tiles=<n> when=<mapchange|always> [gap=<tiles>]
 //     The party actors g_playerActor[slot] (0 = player, 1..4 = companions) listed in slots are moved onto the
 //     player's world position when they are farther away than <n> map tiles (1 tile = 8 script units = 8 << 12).
 //     when=mapchange: only for a few seconds after the player's map id (player actor +0x54) changes.
 //     when=always  : checked about 5 times a second, all the time.
+//     gap=<k> (default 1): instead of the player's own tile the companion is put on a neighbouring tile
+//       (+k, -k, +2k, -2k tiles along x, so the two extra companions never share the player's tile).
 #include "rt.h"
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +22,7 @@ struct Rule {
   std::vector<int> slots;
   i64 limit2 = 0;      // (tiles * 8 << 12)^2
   int when = 1;        // 0 = always, 1 = mapchange
+  i64 gap = 0x8000;    // tiles offset from the player (1 tile = 8 script units = 0x8000 world)
   u32 lastMap = 0;     // last player map id seen
   int hold = 0;        // frames left in the after-map-change window
 };
@@ -71,6 +74,8 @@ void rtmods_load(const char* path) {
         r.limit2 = lim * lim;
       } else if (!strcmp(key, "when")) {
         r.when = !strcmp(val, "always") ? 0 : 1;
+      } else if (!strcmp(key, "gap")) {
+        double g = atof(val); r.gap = (i64)(g * 8.0 * 4096.0);
       }
     }
     if (!ok || r.slots.empty() || !r.limit2) { rlog("rtmods: bad rule: %s", p); continue; }
@@ -95,16 +100,20 @@ void rtmods_tick() {
       if (r.hold > 0) { r.hold--; due = g_frames % 6 == 0; } else due = false;
     }
     if (!due) continue;
+    int k = 0;
     for (int s : r.slots) {
       if (s == 0) continue;
+      int ord = k++;
       u64 a = actorAt(s);
       if (!a) continue;
       i64 dx = (i64)i32(a, 0x58) - px, dy = (i64)i32(a, 0x5c) - py;
       if (dx * dx + dy * dy <= r.limit2) continue;
-      i32(a, 0x58) = px; i32(a, 0x5c) = py; i32(a, 0x60) = pz;
+      // next to the player, never on the player's own tile (a companion standing on the player cannot be talked to)
+      i64 off = ((ord & 1) ? -1 : 1) * r.gap * (ord / 2 + 1);
+      i32(a, 0x58) = (int)((i64)px + off); i32(a, 0x5c) = py; i32(a, 0x60) = pz;
       if (!g_logged || g_frames % 60 == 0)
-        rlog("dbg: rtmod teleport_far: actor %d char=%d dx=%lld dy=%lld -> player (when=%s)", s, i32(a, 8),
-             (long long)dx, (long long)dy, r.when ? "mapchange" : "always");
+        rlog("dbg: rtmod teleport_far: actor %d char=%d dx=%lld dy=%lld -> player%+lld (when=%s)", s, i32(a, 8),
+             (long long)dx, (long long)dy, (long long)off, r.when ? "mapchange" : "always");
       g_logged = true;
     }
   }
