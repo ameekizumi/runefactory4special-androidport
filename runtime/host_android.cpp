@@ -156,7 +156,7 @@ void host_tick_end() {
   if (wait > 0.001) { timespec sl; sl.tv_sec = (time_t)wait; sl.tv_nsec = (long)((wait - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
 }
 void host_frame(SDL_Window* w) {
-  comp_tick(g_frames); cheat_tick();
+  comp_tick(g_frames); cheat_tick(); rtmods_tick();
   if (g_fpsGenSeen != g_fpsGen.load()) {  // the player changed the FPS limit setting
     g_fpsGenSeen = g_fpsGen.load();
     int lim = g_fpsLimit.load();
@@ -287,6 +287,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }
   cfg.gameDir = opt(c, v, "game"); cfg.saveDir = opt(c, v, "save"); cfg.nintendoLayout = opt(c, v, "layout") == "nintendo"; cfg.trace = opt(c, v, "trace") == "1";
   cfg.codeTrace = opt(c, v, "codetrace");  // diagnostic: code-trace file path (empty = off)
+  cfg.rtMods = opt(c, v, "rtmods");        // runtime mod rules file (empty = no runtime mod)
   g_es = true;
   // the game folder may also be a SquashFS image (.sqsh); loose overlay files (the mod) stay on top of it
   {

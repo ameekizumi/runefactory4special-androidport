@@ -37,6 +37,9 @@ final class Mods {
     /** A code mod changes the game's own machine code: a text file of patches in the zip (see README, "Code mods"). */
     static final String CODE_IN_ZIP = "rf4s-patches.txt";
     static final String CODE_FILE = ".patches";  // hidden, so it never goes into Bundle/00_mods
+    /** A runtime mod switches on a behaviour of the app runtime: a text file of rules in the zip (rf4s-runtime.txt). */
+    static final String RT_IN_ZIP = "rf4s-runtime.txt";
+    static final String RT_FILE = ".runtime";  // hidden, so it never goes into Bundle/00_mods
     private static final long MAX_TOTAL = 400L * 1024 * 1024;  // refuse zips that unpack to more than this
 
     static final class Mod {
@@ -45,6 +48,7 @@ final class Mods {
         int files;
         boolean code;  // carries game code patches (CODE_FILE)
         int patches;   // how many patch lines the code file has
+        boolean runtime;  // carries runtime-mod rules (RT_FILE)
     }
 
     private Mods() { }
@@ -108,6 +112,7 @@ final class Mods {
             if (fs != null) for (File f : fs) if (f.isFile() && !f.getName().startsWith(".")) m.files++;
             m.code = new File(d, CODE_FILE).isFile();
             if (m.code) m.patches = patchCount(new File(d, CODE_FILE));
+            m.runtime = new File(d, RT_FILE).isFile();
             out.add(m);
         }
         return out;
@@ -130,6 +135,29 @@ final class Mods {
             if (!s.isEmpty() && !s.startsWith("#")) n++;
         }
         return n;
+    }
+
+    /**
+     * The runtime-mod rules of every enabled mod (rf4s-runtime.txt, stored as .runtime), merged in list order into
+     * files/runtime_mods.txt for the app runtime. Returns its path, or "" when no enabled mod carries runtime rules
+     * (the app then runs with no runtime behaviour at all).
+     */
+    static String runtimeFile(Context c) {
+        File out = new File(c.getFilesDir(), "runtime_mods.txt");
+        StringBuilder b = new StringBuilder();
+        File md = modsDir(c);
+        for (Mod m : list(c)) {
+            if (!m.enabled) continue;
+            File f = new File(new File(md, m.id), RT_FILE);
+            if (!f.isFile()) continue;
+            String t = readAll(f);
+            if (t.trim().isEmpty()) continue;
+            b.append("# ").append(m.name).append('\n').append(t);
+            if (t.charAt(t.length() - 1) != '\n') b.append('\n');
+        }
+        if (b.length() == 0) { out.delete(); return ""; }
+        writeText(out, b.toString());
+        return out.getAbsolutePath();
     }
 
     /**
@@ -273,7 +301,7 @@ final class Mods {
                 String low = n.toLowerCase(Locale.ROOT);
                 if (n.isEmpty() || n.equals(".") || n.equals("..") || n.startsWith(".") || low.equals("thumbs.db") || low.equals("desktop.ini")) continue;
                 if (n.length() > 200 || n.indexOf('\0') >= 0) continue;
-                File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : n);  // game code patches stay out of Bundle/00_mods
+                File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : low.equals(RT_IN_ZIP) ? RT_FILE : n);  // code patches / runtime rules stay out of Bundle/00_mods
                 try (OutputStream o = new FileOutputStream(out)) {
                     byte[] b = new byte[65536];
                     for (int k; (k = z.read(b)) > 0; ) { total += k; if (total > MAX_TOTAL) throw new IOException("the mod is too large"); o.write(b, 0, k); }

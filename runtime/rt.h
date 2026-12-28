@@ -14,6 +14,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 struct Config {
   std::string gameDir, saveDir;   // host directories
   std::string codeTrace;          // when not empty: diagnostic file for the sampled game code trace (Android)
+  std::string rtMods;             // when not empty: runtime-mod rules file (rf4s-runtime.txt of the enabled mods)
   bool nintendoLayout = false;    // swap A/B and X/Y
   bool trace = false;
 };
@@ -82,6 +83,9 @@ inline void raw(const char* n, Shim s) { shims()[n] = std::move(s); }
 void cheat_hooks(Recomp& r);
 // rt_core.cpp: code mods, patches to the game's machine code (a text file of patches, applied before translation)
 int recomp_patches(Recomp& r, const std::string& path);
+// rt_mods.cpp: runtime mods (rules from rf4s-runtime.txt of the enabled mods, nothing runs without one)
+void rtmods_load(const char* path);
+void rtmods_tick();
 // rt_trace.cpp: diagnostic sampling of the game machine code that runs (own file, lines start with '##')
 void trace_set_code(const u8* lo, size_t len);  // the translated code range the sampler keeps (host address)
 void trace_init(const Recomp& r);

@@ -114,30 +114,11 @@ void cheat_hook(Ctx* c, u32 i) {
 // ---- values
 struct Value { int id; u32 rva; int most; };
 static const Value VALUES[] = {{MONEY, 0xe94fa0, 2000000000}, {POINTS, 0xe9ac08, 99999}, {LUMBER, 0xe94fa4, 50000}, {STONE, 0xe94fa8, 50000}, {COMPOST, 0xe94fac, 50000}, {TOURISTS, 0xe9ac0c, 99999999}};
-// Party mod support: companions in slots 2 and 3 (beyond the 2 slots the game itself saves and restores when a map
-// loads) can be left at stale coordinates. Every 12 frames a companion farther than 8 map tiles from the player
-// (one tile = 8 script units = 8 << 12 fixed point) is moved onto the player's position.
-static void party_fix(u64 p) {
-  static int tick = 0;
-  if (++tick % 12) return;
-  int px = at<int>(p + 0x58), py = at<int>(p + 0x5c), pz = at<int>(p + 0x60);
-  for (int slot = 2; slot < 4; slot++) {
-    u64 a = ptr(g(0xe15078) + 8 * (slot + 1));  // g_playerActor[slot + 1]; 3 and 4 are the extra two companions
-    if (!a) continue;
-    int ax = at<int>(a + 0x58), ay = at<int>(a + 0x5c);
-    i64 dx = (i64)ax - px, dy = (i64)ay - py;
-    const i64 LIM = (i64)0x40000;  // 8 tiles
-    if (dx * dx + dy * dy <= LIM * LIM) continue;
-    at<int>(a + 0x58) = px; at<int>(a + 0x5c) = py; at<int>(a + 0x60) = pz;
-    rlog("dbg: party fix: slot %d char=%d was dx=%lld dy=%lld -> moved to the player", slot + 1, at<int>(a + 8), (long long)dx, (long long)dy);
-  }
-}
 static bool g_known;  // all spots fit, so the addresses of the values do too
 void cheat_tick() {  // on the game's own thread between two frames
   g_known = (g_found & ((1u << (H_ALLY + 1)) - 1)) == ((1u << (H_ALLY + 1)) - 1);
   u64 p = g_known ? player() : 0;
   if (!p) return;
-  party_fix(p);
   u64 s = ptr(p + 0x130);
   if (g_val[HP] && at<int>(s) > 0) at<int>(s) = at<int>(s + 8);
   if (g_val[RP]) at<int>(s + 4) = at<int>(s + 12) << 12;
