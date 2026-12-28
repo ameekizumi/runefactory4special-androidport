@@ -200,9 +200,9 @@ final class Mods {
         deleteTree(ov);
         Map<String, String> l = links(c);
         if (l.isEmpty()) return "";
-        File mods = new File(ov, "Bundle/00_mods");
         File root = new File(ov, "Bundle");
-        if (!mods.mkdirs() || !root.mkdirs()) return "";
+        File mods = new File(root, "00_mods");
+        if (!mods.mkdirs()) return "";  // also makes Bundle
         for (Map.Entry<String, String> e : l.entrySet())
             link(new File(e.getValue()), new File(bundleRoot(e.getKey()) ? root : mods, e.getKey()));
         return ov.getAbsolutePath();
