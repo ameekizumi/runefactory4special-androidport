@@ -104,6 +104,7 @@ void cheat_hook(Ctx* c, u32 i) {
       for (int k = 0; k < 5; k++) { u64 p = at<u64>(g(0xe15078) + 8 * k); if (p && !(p & 3) && greadable(p)) n++; }
       rlog("dbg: recruit add slot=%d char=%d party(arrays)=%d", (int)(r[CXR] & 0xff), (int)(r[DI] & 0xffff), n);
       rtmods_event_recruit((int)(r[CXR] & 0xff), (int)(r[DI] & 0xffff));
+      rtplugin_event_recruit((int)(r[CXR] & 0xff), (int)(r[DI] & 0xffff));
       break;
     }
     case H_REC_FULL: rlog("dbg: recruit PARTY FULL path -> dismiss companion 1"); break;

@@ -280,6 +280,16 @@ final class SettingsUi {
             if (pos < count - 1) btns.addView(Ui.flexButton(a, "▼", false, aw, v -> moveMod(m, 1)));
             if (pos > 0) btns.addView(Ui.flexButton(a, "▲", false, aw, v -> moveMod(m, -1)));
             card.addView(btns);
+            if (m.plugin) {
+                String info = "plugin " + m.pluginVersion + " (api " + m.pluginApi + ", " + (m.pluginHooks.isEmpty() ? "0 hook" : m.pluginHooks) + ")";
+                if (m.pluginTrusted) {
+                    card.addView(Ui.note(a, L.t("Trusted plugin, digest " + shortDigest(m.pluginDigest), "Plugin tepercaya, digest " + shortDigest(m.pluginDigest))));
+                } else {
+                    card.addView(Ui.note(a, L.t(info + " · not trusted yet: the app does not load it. Only trust a plugin you know.",
+                        info + " · belum diizinkan: app tidak memuatnya. Izinkan hanya plugin yang kamu percaya.")));
+                    card.addView(Ui.rowButton(a, L.t("Trust this plugin", "Izinkan plugin ini"), false, v -> { Mods.trustPlugin(a, m.id, m.pluginDigest); refresh(); }));
+                }
+            }
             col.addView(card);
         }
         col.addView(Ui.actionRow(a, L.t("Install mod from .zip", "Pasang mod dari .zip"),
@@ -326,6 +336,8 @@ final class SettingsUi {
             "Versi aplikasi " + versionName(a) + " · Port Android Rune Factory 4 Special")));
         return scroll(col);
     }
+
+    private static String shortDigest(String d) { return d == null ? "?" : (d.length() > 12 ? d.substring(0, 12) + "…" : d); }
 
     private static String versionName(Activity a) {
         try { return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception e) { return ""; }

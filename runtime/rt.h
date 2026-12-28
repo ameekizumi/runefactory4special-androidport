@@ -15,6 +15,7 @@ struct Config {
   std::string gameDir, saveDir;   // host directories
   std::string codeTrace;          // when not empty: diagnostic file for the sampled game code trace (Android)
   std::string rtMods;             // when not empty: runtime-mod rules file (rf4s-runtime.txt of the enabled mods)
+  std::string plugins;            // when not empty: list of trusted native plugins (.so) to load (one per line)
   bool nintendoLayout = false;    // swap A/B and X/Y
   bool trace = false;
 };
@@ -87,6 +88,10 @@ int recomp_patches(Recomp& r, const std::string& path);
 void rtmods_load(const char* path);
 void rtmods_tick();
 void rtmods_event_recruit(int slot, int ch);
+// rt_plugin.cpp: native plugins (.so), api v1 (see rt_plugin_api.h)
+void rtplugin_load(const char* indexPath);
+void rtplugin_tick();
+void rtplugin_event_recruit(int slot, int ch);
 // rt_trace.cpp: diagnostic sampling of the game machine code that runs (own file, lines start with '##')
 void trace_set_code(const u8* lo, size_t len);  // the translated code range the sampler keeps (host address)
 void trace_init(const Recomp& r);

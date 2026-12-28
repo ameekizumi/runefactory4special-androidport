@@ -40,6 +40,12 @@ final class Mods {
     /** A runtime mod switches on a behaviour of the app runtime: a text file of rules in the zip (rf4s-runtime.txt). */
     static final String RT_IN_ZIP = "rf4s-runtime.txt";
     static final String RT_FILE = ".runtime";  // hidden, so it never goes into Bundle/00_mods
+    /** A native plugin: rf4s-plugin.json (manifest) + plugin.so (arm64 library) in the zip (see runtime/rt_plugin_api.h). */
+    static final String PLUGIN_MANIFEST_IN_ZIP = "rf4s-plugin.json";
+    static final String PLUGIN_SO_IN_ZIP = "plugin.so";
+    static final String PLUGIN_MANIFEST = ".plugin";     // hidden copy of the manifest
+    static final String PLUGIN_SO = ".plugin.so";        // hidden copy of the library
+    static final int PLUGIN_API = 1;                     // must match RF4S_PLUGIN_API in runtime/rt_plugin_api.h
     private static final long MAX_TOTAL = 400L * 1024 * 1024;  // refuse zips that unpack to more than this
 
     static final class Mod {
@@ -49,6 +55,10 @@ final class Mods {
         boolean code;  // carries game code patches (CODE_FILE)
         int patches;   // how many patch lines the code file has
         boolean runtime;  // carries runtime-mod rules (RT_FILE)
+        // native plugin (PLUGIN_MANIFEST + PLUGIN_SO): the manifest fields and the SHA-256 the player trusted
+        boolean plugin, pluginTrusted;
+        String pluginId = "", pluginVersion = "", pluginDigest = "", pluginHooks = "", pluginPerms = "";
+        int pluginApi;
     }
 
     private Mods() { }
@@ -113,12 +123,75 @@ final class Mods {
             m.code = new File(d, CODE_FILE).isFile();
             if (m.code) m.patches = patchCount(new File(d, CODE_FILE));
             m.runtime = new File(d, RT_FILE).isFile();
+            File pm = new File(d, PLUGIN_MANIFEST), pso = new File(d, PLUGIN_SO);
+            if (pm.isFile() && pso.isFile()) {
+                try {
+                    org.json.JSONObject j = new org.json.JSONObject(readAll(pm));
+                    m.pluginId = j.optString("id", id).replaceAll("\\s", "");
+                    m.pluginVersion = j.optString("version", "");
+                    m.pluginApi = j.optInt("api", 0);
+                    m.pluginHooks = joinJson(j.optJSONArray("hooks"));
+                    m.pluginPerms = joinJson(j.optJSONArray("permissions"));
+                    m.pluginDigest = digestHex(pm, pso);
+                    m.plugin = !m.pluginId.isEmpty() && m.pluginApi > 0;
+                    m.pluginTrusted = m.plugin && m.pluginDigest.equals(set.get("plugintrust." + id, ""));
+                } catch (Exception e) { Log.w(TAG, "plugin manifest of " + id + " is not valid: " + e); m.plugin = false; }
+            }
             out.add(m);
         }
         return out;
     }
 
     static void setEnabled(Context c, String id, boolean on) { new Settings(c).set("mod." + id, on ? "on" : "off"); }
+
+    /** The player allows this plugin: remembers the manifest+library SHA-256; a changed plugin needs approval again. */
+    static void trustPlugin(Context c, String id, String digest) { new Settings(c).set("plugintrust." + id, digest); }
+
+    private static String joinJson(org.json.JSONArray a) {
+        if (a == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) { String v = a.optString(i, "").replaceAll("\\s", ""); if (!v.isEmpty()) { if (b.length() > 0) b.append(','); b.append(v); } }
+        return b.toString();
+    }
+
+    /** SHA-256 over the manifest and the library (the identity of a plugin, like ProCraft's digest trust). */
+    private static String digestHex(File a, File b) {
+        try {
+            java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
+            for (File f : new File[]{a, b}) {
+                try (InputStream i = new FileInputStream(f)) {
+                    byte[] buf = new byte[65536];
+                    for (int k; (k = i.read(buf)) > 0; ) d.update(buf, 0, k);
+                }
+            }
+            StringBuilder h = new StringBuilder();
+            for (byte x : d.digest()) h.append(String.format("%02x", x));
+            return h.toString();
+        } catch (Exception e) { return ""; }
+    }
+
+    /**
+     * The trusted, enabled native plugins as the runtime's plugin list file (files/plugins_index.txt), one line
+     * "<id> <api> <hooks csv|-> <permissions csv|-> <absolute .so path>". Restricted mode: a plugin is loaded only
+     * after the player approved that exact manifest+library digest (and the mod is on, and its api fits this app).
+     */
+    static String pluginsFile(Context c) {
+        File out = new File(c.getFilesDir(), "plugins_index.txt");
+        StringBuilder b = new StringBuilder();
+        File md = modsDir(c);
+        for (Mod m : list(c)) {
+            if (!m.enabled || !m.plugin || !m.pluginTrusted || m.pluginApi > PLUGIN_API) continue;
+            File so = new File(new File(md, m.id), PLUGIN_SO);
+            if (!so.isFile()) continue;
+            b.append(m.pluginId).append(' ').append(m.pluginApi).append(' ')
+             .append(m.pluginHooks.isEmpty() ? "-" : m.pluginHooks).append(' ')
+             .append(m.pluginPerms.isEmpty() ? "-" : m.pluginPerms).append(' ')
+             .append(so.getAbsolutePath()).append('\n');
+        }
+        if (b.length() == 0) { out.delete(); return ""; }
+        writeText(out, b.toString());
+        return out.getAbsolutePath();
+    }
 
     /** One line for the log: the names of the enabled mods. */
     static String summary(Context c) {
@@ -301,7 +374,8 @@ final class Mods {
                 String low = n.toLowerCase(Locale.ROOT);
                 if (n.isEmpty() || n.equals(".") || n.equals("..") || n.startsWith(".") || low.equals("thumbs.db") || low.equals("desktop.ini")) continue;
                 if (n.length() > 200 || n.indexOf('\0') >= 0) continue;
-                File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : low.equals(RT_IN_ZIP) ? RT_FILE : n);  // code patches / runtime rules stay out of Bundle/00_mods
+                File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : low.equals(RT_IN_ZIP) ? RT_FILE
+                        : low.equals(PLUGIN_MANIFEST_IN_ZIP) ? PLUGIN_MANIFEST : low.equals(PLUGIN_SO_IN_ZIP) ? PLUGIN_SO : n);  // patches / rules / plugin stay out of Bundle/00_mods
                 try (OutputStream o = new FileOutputStream(out)) {
                     byte[] b = new byte[65536];
                     for (int k; (k = z.read(b)) > 0; ) { total += k; if (total > MAX_TOTAL) throw new IOException("the mod is too large"); o.write(b, 0, k); }

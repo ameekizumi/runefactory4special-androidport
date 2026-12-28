@@ -231,6 +231,7 @@ bool rt_start(Recomp& r, std::string& err) {
   self();
   if (!cfg.codeTrace.empty()) { trace_init(r); trace_begin(cfg.codeTrace.c_str()); }  // diagnostic code trace (Android)
   if (!cfg.rtMods.empty()) rtmods_load(cfg.rtMods.c_str());  // runtime mods: nothing is active without a mod file
+  if (!cfg.plugins.empty()) rtplugin_load(cfg.plugins.c_str());  // trusted native plugins (the app checks digest/trust)
   for (size_t k = r.mods.size(); k-- > 1;) {
     u64 ok = guest_call(Recomp::BASE + r.mods[k].entry, {Recomp::BASE + r.mods[k].rva, 1, 0});
     if (!(u32)ok) { err = "library start failed: " + r.mods[k].path; return false; }

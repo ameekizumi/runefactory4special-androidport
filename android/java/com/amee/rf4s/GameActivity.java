@@ -116,6 +116,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if ("on".equals(set.get("diag.codetrace", "off"))) a.add("codetrace=" + new File(ext, "code-trace.txt"));  // diagnostic (see rt_trace.cpp)
         String rt = Mods.runtimeFile(this);  // runtime mods: rules from enabled mods (rf4s-runtime.txt); "" = none
         if (!rt.isEmpty()) a.add("rtmods=" + rt);
+        String plugins = Mods.pluginsFile(this);  // trusted native plugins (.so) enabled in the mods list; "" = none
+        if (!plugins.isEmpty()) a.add("plugins=" + plugins);
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }

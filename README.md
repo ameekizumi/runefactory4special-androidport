@@ -246,3 +246,16 @@ on mapchange:
   end
 end
 ```
+
+#### Native plugins (.so) — runtime API v1
+
+Besides the script (`rf4s-runtime.txt`), a mod zip may carry an arm64 native plugin: `rf4s-plugin.json` (manifest) and `plugin.so`. Both are kept hidden in the mod folder and never laid over `Bundle`. The manifest is:
+
+```json
+{ "id": "com.example.party4", "name": "Party 4 runtime", "version": "1.0.0", "api": 1,
+  "description": "…", "hooks": ["tick", "mapchange"], "permissions": ["party", "mem.read", "mem.write", "log"] }
+```
+
+`hooks` gates what the app dispatches (`tick`, `mapchange`, `recruit`); `permissions` gates the host functions (`mem.read`, `mem.write`, `party`, `log`). The library exports `rf4s_plugin_api` (must return 1), optionally `rf4s_plugin_hooks`, `rf4s_plugin_init(const Rf4sHost*)`, `rf4s_plugin_tick(uint64_t)`, `rf4s_plugin_event(const Rf4sEvent*)` — the exact structs are in `runtime/rt_plugin_api.h`. Build: `clang --target=aarch64-linux-android29 -O2 -fPIC -Iruntime -c plugin.c -o plugin.o` and link as a shared library with lld.
+
+Modelled on ProCraft's plugin system: **trust by digest** (a plugin is listed in Mods but not loaded until the player taps *Trust this plugin*, which stores the SHA-256 of manifest + library; a changed plugin needs approval again — restricted mode by default), **specified hooks only**, **api version check**, **permission-gated host calls**, and a **slow tick is stopped** (a tick longer than 100 ms switches the plugin off for the session). A native library runs inside the app process and cannot be sandboxed like ProCraft's WebAssembly, so only trust plugins you know.
