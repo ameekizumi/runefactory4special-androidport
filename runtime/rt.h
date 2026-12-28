@@ -88,6 +88,9 @@ int recomp_patches(Recomp& r, const std::string& path);
 void rtmods_load(const char* path);
 void rtmods_tick();
 void rtmods_event_recruit(int slot, int ch);
+// host functions used by runtime mods / scripts
+u32 pad_buttons();                 // held pad buttons (same bitmask as SDL_CONTROLLER_BUTTON n)
+void host_toast(const char* text);   // short message on the game screen (Android toast)
 // rt_plugin.cpp: native plugins (.so), api v1 (see rt_plugin_api.h)
 void rtplugin_load(const char* indexPath);
 void rtplugin_tick();

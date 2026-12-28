@@ -248,6 +248,21 @@ static std::string opt(int c, char** v, const char* k, const char* d = "") {
   return d;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetLayout(JNIEnv*, jclass, jboolean n) { cfg.nintendoLayout = n; }
+extern "C" JNIEnv* SDL_AndroidGetJNIEnv(void);
+// A runtime mod's toast(): a short Android message on the game screen (GameActivity.showModToast).
+void host_toast(const char* text) {
+  if (!text || !*text) return;
+  JNIEnv* env = SDL_AndroidGetJNIEnv();
+  if (!env) return;
+  jclass c = env->FindClass("com/amee/rf4s/GameActivity");
+  if (!c) { env->ExceptionClear(); return; }
+  jmethodID m = env->GetStaticMethodID(c, "showModToast", "(Ljava/lang/String;)V");
+  if (!m) { env->ExceptionClear(); env->DeleteLocalRef(c); return; }
+  jstring js = env->NewStringUTF(text);
+  env->CallStaticVoidMethod(c, m, js);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  env->DeleteLocalRef(js); env->DeleteLocalRef(c);
+}
 extern std::atomic<u32> g_touchButtons; extern std::atomic<int> g_touchAxis[6];
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeTouch(JNIEnv*, jclass, jint b, jint lx, jint ly, jint rx, jint ry, jint lt, jint rt) {
   g_touchButtons = (u32)b; int a[6] = {lx, ly, rx, ry, lt, rt}; for (int i = 0; i < 6; i++) g_touchAxis[i] = a[i];

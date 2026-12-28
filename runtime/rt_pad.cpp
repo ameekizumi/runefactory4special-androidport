@@ -6,6 +6,8 @@
 #include <atomic>
 #include <map>
 std::atomic<u32> g_touchButtons{0};    // bit n = SDL_CONTROLLER_BUTTON n
+static std::atomic<u32> g_padButtons{0};  // combined state of touch buttons and real gamepads (for runtime mods)
+u32 pad_buttons() { return g_padButtons.load(); }
 std::atomic<int> g_touchAxis[6];       // left x, left y, right x, right y, triggers (0..32767)
 static SDL_Joystick* g_pad;
 static SDL_JoystickID g_padId = -1;
@@ -69,6 +71,7 @@ void pads_update() {
     for (int i = 0; i < 6; i++) { int v = SDL_GameControllerGetAxis(c, (SDL_GameControllerAxis)i); if (std::abs(v) > std::abs(a[i])) a[i] = v; }
   }
   b &= ~(1u << SDL_CONTROLLER_BUTTON_GUIDE);
+  g_padButtons = b;
   u32& lb = g_lastButtons; int* la = g_lastAxis;
   for (int i = 0; i < 15; i++) if ((b ^ lb) >> i & 1) SDL_JoystickSetVirtualButton(g_pad, i, b >> i & 1);
   lb = b;

@@ -271,3 +271,12 @@ Besides the script (`rf4s-runtime.txt`), a mod zip may carry an arm64 native plu
 `hooks` gates what the app dispatches (`tick`, `mapchange`, `recruit`); `permissions` gates the host functions (`mem.read`, `mem.write`, `party`, `log`). The library exports `rf4s_plugin_api` (must return 1), optionally `rf4s_plugin_hooks`, `rf4s_plugin_init(const Rf4sHost*)`, `rf4s_plugin_tick(uint64_t)`, `rf4s_plugin_event(const Rf4sEvent*)` — the exact structs are in `runtime/rt_plugin_api.h`. Build: `clang --target=aarch64-linux-android29 -O2 -fPIC -Iruntime -c plugin.c -o plugin.o` and link as a shared library with lld.
 
 Modelled on ProCraft's plugin system: **trust by digest** (a plugin is listed in Mods but not loaded until the player taps *Trust this plugin*, which stores the SHA-256 of manifest + library; a changed plugin needs approval again — restricted mode by default), **specified hooks only**, **api version check**, **permission-gated host calls**, and a **slow tick is stopped** (a tick longer than 100 ms switches the plugin off for the session). A native library runs inside the app process and cannot be sandboxed like ProCraft's WebAssembly, so only trust plugins you know.
+
+#### Runtime script — more of the language (0.10.26)
+
+- **Top-level code** runs once at start (an init block) before any event: set up arrays, call `modvar`, log.
+- **Functions**: `func add(a, b): return a + b end` (parameters are plain variables). `return` works anywhere.
+- **Arrays**: `arr = [1, 2, 3]`, `arr[0]`, `arr[0] = 5`, `len(arr)`, `push(arr, v)`, `pop(arr)`, and `for x in arr:`.
+- **More hooks**: `on talk:` (talking to an NPC; global `talk` = char id), `on input:` (a pad button pressed; globals `input` = newly pressed bit mask, `input_all` = held mask; button index = SDL_CONTROLLER_BUTTON n), alongside `on mapchange:` (`map`, `map_old`), `on tick [every N]:`, `on recruit:` (`slot`, `char`).
+- **More builtins**: `btn()` (held buttons), `toast(text, ...)` (short Android message on the game screen), `modvar("name")` / `modvar("name", value)` (a number remembered across runs, kept in `<script>.vars`), `guest(rva)`, `peek8/16/32/64`, `poke8/16/32`, `len`, `push`, `pop`.
+- **Character stats**: `.hp`, `.hpmax`, `.rp`, `.rpmax` on an actor pointer (writable: `hp`, `rp`).

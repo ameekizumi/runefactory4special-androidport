@@ -15,6 +15,8 @@
 #include <atomic>
 // The PC test host does not use the phone's frame rate / frameskip helpers; the shims need them to link.
 std::atomic<int> g_fpsCap{60};
+u32 pad_buttons() { return 0; }
+void host_toast(const char* t) { rlog("toast: %s", t ? t : ""); }
 std::atomic<bool> g_skipRender{false};
 void host_tick_end() {}
 u64 g_hostcallAddr, g_trapAddr;

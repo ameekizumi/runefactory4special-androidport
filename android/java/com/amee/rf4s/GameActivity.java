@@ -96,6 +96,13 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     private View screenEditorUi;
     private View screenEditorReturn;
 
+    /** A short message from a runtime mod script: toast("..."). Called from native host_toast. */
+    public static void showModToast(final String s) {
+        final GameActivity a = current;
+        if (a == null || s == null || s.isEmpty()) return;
+        a.runOnUiThread(() -> { try { android.widget.Toast.makeText(a, s, android.widget.Toast.LENGTH_SHORT).show(); } catch (Exception ignored) { } });
+    }
+
     @Override protected String[] getLibraries() { return new String[]{"SDL2", "main"}; }
     @Override protected String[] getArguments() {
         File ext = getExternalFilesDir(null);
