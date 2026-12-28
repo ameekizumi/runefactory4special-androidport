@@ -207,3 +207,42 @@ This is a fan project. It is not made, approved or supported by Marvelous, XSEED
 #### Game code trace (for mod development)
 
 Settings → **Diagnostics (mod development) → Game code trace** (off by default, needs a game restart): the app samples the program counter of the game thread 250 times a second during play, so the code of `RF4S.exe` that really runs can be seen without a debugger. The samples are written to their **own file** `code-trace.txt` next to `log.txt` (never mixed into the game log): every line starts with `##` (header) or is `<rva> <hits> <pct> <function>+<offset>`, where the function start and size come from the program's exception table (`.pdata`). The summary shows the hottest instructions and the hottest functions and is rewritten every 5 seconds while the game runs. The main log gets just two marked lines (`codetrace: ## enabled …` and `codetrace: ## stopped …`). **Export log** adds the trace after a clearly marked `===== CODE TRACE =====` banner.
+
+#### Runtime mods (a small script the app runs)
+
+A mod can also add a behaviour that lives in the app runtime. Put a file named `rf4s-runtime.txt` in the mod zip; the app joins the enabled mods' files (list order) and hands them to its script interpreter. With no such mod the app runs with no runtime behaviour at all.
+
+```
+# comment
+on mapchange:                       # once when the player's map id changes (player actor +0x54)
+on tick every 12:                   # every N frames ("on tick:" = every frame)
+on recruit:                         # when a companion joins slot/char (globals slot, char)
+  statements...
+end
+```
+
+Statements: `name = expr`, `x.y = expr` (field write), `if cond: ... else: ... end`, `for v in a, b, ...: ... end`, `while cond: ... end`, `break`, `continue`, calls such as `log("text", value)`.
+
+Expressions: numbers, `"strings"`, variables, `+ - * / %`, `== != < <= > >=`, `&& || !`, unary `-`, field access on an actor pointer: `.x .y .z .map .char` (actor+0x58 / 0x5c / 0x60 / 0x54 / 0x08). Builtins: `player()`, `party(i)` (g_playerActor index, 0 player, 1..4 companions), `tiles(n)` (1 tile = 8 script units = 8<<12 world units), `dist2(a, b)`, `abs`, `min`, `max`, `peek8/16/32(addr)`, `poke8/16/32(addr, value)`. Every event body has a step limit so a wrong script cannot hang the game. The mod zip of this project ships:
+
+```
+on mapchange:
+  n = 0
+  for s in 3, 4:
+    p = party(s)
+    if p != 0:
+      if dist2(p, player()) > tiles(8) * tiles(8):
+        if n == 0:
+          p.x = player().x + tiles(1)
+        else:
+          p.x = player().x - tiles(1)
+        end
+        p.y = player().y
+        p.z = player().z
+        log("party mod: rekan", s, "ditarik dekat pemain")
+        n = n + 1
+      end
+    end
+  end
+end
+```

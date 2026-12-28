@@ -86,6 +86,7 @@ int recomp_patches(Recomp& r, const std::string& path);
 // rt_mods.cpp: runtime mods (rules from rf4s-runtime.txt of the enabled mods, nothing runs without one)
 void rtmods_load(const char* path);
 void rtmods_tick();
+void rtmods_event_recruit(int slot, int ch);
 // rt_trace.cpp: diagnostic sampling of the game machine code that runs (own file, lines start with '##')
 void trace_set_code(const u8* lo, size_t len);  // the translated code range the sampler keeps (host address)
 void trace_init(const Recomp& r);
