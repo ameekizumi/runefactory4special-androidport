@@ -163,6 +163,7 @@ void buildMaps(const Recomp& r) {
 }
 }  // namespace
 
+void trace_set_code(const u8* lo, size_t len) { g_codeLo = (u8*)lo; g_codeLen = len; }
 void trace_init(const Recomp& r) { buildMaps(r); }
 
 bool trace_begin(const char* path) {
@@ -199,6 +200,7 @@ void trace_end() {
 }
 #else
 // other hosts (the PC test build) do not use the Android sampler: kept as empty functions so the runtime links
+void trace_set_code(const u8*, size_t) {}
 void trace_init(const Recomp&) {}
 bool trace_begin(const char*) { return false; }
 void trace_end() {}

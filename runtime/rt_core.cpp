@@ -217,6 +217,7 @@ bool rt_start(Recomp& r, std::string& err) {
   memcpy(code, r.code.data(), r.code.size() * 4);
   host_code(code, codeLen);
   g_code = code;
+  trace_set_code(code, codeLen);  // the sampler needs the address range of the translated code
   extern void reg_video(), video_hook(Recomp&);
   reg_crt(); reg_win(); reg_gfx(); reg_video(); video_hook(r);
   g_count = new std::vector<std::atomic<u32>>(r.imports.size());

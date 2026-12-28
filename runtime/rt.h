@@ -83,6 +83,7 @@ void cheat_hooks(Recomp& r);
 // rt_core.cpp: code mods, patches to the game's machine code (a text file of patches, applied before translation)
 int recomp_patches(Recomp& r, const std::string& path);
 // rt_trace.cpp: diagnostic sampling of the game machine code that runs (own file, lines start with '##')
+void trace_set_code(const u8* lo, size_t len);  // the translated code range the sampler keeps (host address)
 void trace_init(const Recomp& r);
 bool trace_begin(const char* path);
 void trace_end();
