@@ -293,3 +293,28 @@ A mod zip may carry a `mod.json`:
 ```
 
 The Mods page shows the manifest name, version, description and a warning when a required mod (`requires`, matched by mod folder id or name) is missing or switched off. **Mod settings** opens the switches/numbers; choices are stored as `modset.<mod>.<key>`. A runtime script reads them with `setting("key")` (or `setting("key", default)`). Script expressions also accept bitwise `&` and `|` and comparisons (`a & 8 != 0`).
+
+#### Per-ID text patch (rf4s-text.txt, 0.10.28)
+
+A mod can replace single entries of a game text archive without shipping the whole 5 MB file. Put `rf4s-text.txt` in the mod zip:
+
+```
+count = 113348          # the archive to patch, chosen by its number of entries (the main dialogue/UI text rf3mc has 113348)
+# file = rf3mc.eng      # optional label only
+123 = Halo, dunia       # entry id = new text (\n for a new line)
+```
+
+`count` selects the archive (its TEXT header stores that count); `file` is a comment. When the game has loaded an archive with that count, the runtime rewrites the index entry of each patched id to a string allocated in the guest heap (the archive's own offset field, so no extra hooks are needed). The matching entry count can be found with the code trace / a small script. Text archives are not modified on disk.
+
+#### Native plugin API v2 (0.10.28)
+
+`RF4S_PLUGIN_API` is now **2** (plugins built for api 1 still load). `Rf4sHost` gained, after the api 1 fields (use only when `host->api >= 2`):
+
+| Field | Permission | What it does |
+|---|---|---|
+| `toast(const char* text)` | `ui` | short Android toast on the game screen |
+| `buttons()` | `input` | held pad buttons (bit n = SDL_CONTROLLER_BUTTON n) |
+| `setting(const char* key, int64_t def)` | — | value of a `mod.json` setting (`setting("key")` in scripts) |
+| `call(rva, argc, argv)` | `call` | runs the game function at `RF4S.exe + rva` (win64 args, up to 6), returns RAX — powerful and able to crash; only for trusted plugins |
+
+New hooks for `rf4s_plugin_hooks` / manifest `hooks`: **`talk`** (event `a` = char id of the NPC talked to) and **`input`** (event `a` = newly pressed buttons, `b` = held). Add the matching strings to the manifest `permissions` (`ui`, `input`, `call`).

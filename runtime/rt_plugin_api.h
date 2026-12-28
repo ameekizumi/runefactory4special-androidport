@@ -10,13 +10,16 @@
 extern "C" {
 #endif
 
-#define RF4S_PLUGIN_API 1
+#define RF4S_PLUGIN_API 2
 
 // Permission bits (manifest "permissions": ["mem.read","mem.write","party","log"]).
 #define RF4S_PERM_MEM_READ  1u
 #define RF4S_PERM_MEM_WRITE 2u
 #define RF4S_PERM_PARTY     4u
 #define RF4S_PERM_LOG       8u
+#define RF4S_PERM_UI        16u   // toast()
+#define RF4S_PERM_INPUT     32u   // buttons()
+#define RF4S_PERM_CALL      64u   // call(): run a game function (powerful, can crash)
 
 // Host functions handed to the plugin in rf4s_plugin_init. Every call is checked against the manifest permissions:
 // without the bit the function returns 0 / does nothing. Addresses are guest addresses (0x140000000 + RVA of RF4S.exe).
@@ -32,9 +35,15 @@ typedef struct Rf4sHost {
   uint64_t (*actor)(int32_t index);  // g_playerActor[index]: 0 player, 1..4 companions (pointer or 0)
   void (*log)(const char* text);      // one line into the game log ("rtplugin: <id>: ...")
   uint64_t (*frame)(void);            // frame counter since start
+  // ---- api 2 additions: only use when host->api >= 2
+  void (*toast)(const char* text);                      // RF4S_PERM_UI: short Android toast on the game screen
+  uint32_t (*buttons)(void);                            // RF4S_PERM_INPUT: held pad buttons (SDL_CONTROLLER_BUTTON n bits)
+  int64_t (*setting)(const char* key, int64_t def);     // value of a mod.json setting (setting("key"))
+  int64_t (*call)(uint64_t rva, int argc, const uint64_t* argv);  // RF4S_PERM_CALL: call the game function at RF4S.exe+rva
 } Rf4sHost;
 
-// Event handed to rf4s_plugin_event. hook = "mapchange" (a = old map, b = new map) or "recruit" (a = slot 0..3, b = char id).
+// Event handed to rf4s_plugin_event. hook = "mapchange" (a = old map, b = new map), "recruit" (a = slot 0..3, b = char id),
+// "talk" (a = char id of the NPC talked to), "input" (a = newly pressed buttons, b = held buttons).
 typedef struct Rf4sEvent {
   const char* hook;
   int64_t a, b;

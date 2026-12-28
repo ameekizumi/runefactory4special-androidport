@@ -48,7 +48,10 @@ final class Mods {
     /** mod.json: display name, version, author, description, requires and settings of a mod (see README). */
     static final String META_IN_ZIP = "mod.json";
     static final String META_FILE = ".mod.json";
-    static final int PLUGIN_API = 1;                     // must match RF4S_PLUGIN_API in runtime/rt_plugin_api.h
+    /** Per-ID text patch: lines "count = N" and "id = new text" for the game TEXT archive with N entries (rf4s-text.txt). */
+    static final String TEXT_IN_ZIP = "rf4s-text.txt";
+    static final String TEXT_FILE = ".text";
+    static final int PLUGIN_API = 2;                     // must match RF4S_PLUGIN_API in runtime/rt_plugin_api.h (v2 adds toast/buttons/setting/call and talk/input hooks)
     private static final long MAX_TOTAL = 400L * 1024 * 1024;  // refuse zips that unpack to more than this
 
     static final class Mod {
@@ -58,6 +61,7 @@ final class Mods {
         boolean code;  // carries game code patches (CODE_FILE)
         int patches;   // how many patch lines the code file has
         boolean runtime;  // carries runtime-mod rules (RT_FILE)
+        boolean text;     // carries per-ID text patches (TEXT_FILE)
         // native plugin (PLUGIN_MANIFEST + PLUGIN_SO): the manifest fields and the SHA-256 the player trusted
         boolean plugin, pluginTrusted;
         String pluginId = "", pluginVersion = "", pluginDigest = "", pluginHooks = "", pluginPerms = "";
@@ -132,6 +136,7 @@ final class Mods {
             m.code = new File(d, CODE_FILE).isFile();
             if (m.code) m.patches = patchCount(new File(d, CODE_FILE));
             m.runtime = new File(d, RT_FILE).isFile();
+            m.text = new File(d, TEXT_FILE).isFile();
             File pm = new File(d, PLUGIN_MANIFEST), pso = new File(d, PLUGIN_SO);
             if (pm.isFile() && pso.isFile()) {
                 try {
@@ -279,6 +284,25 @@ final class Mods {
             if (!s.isEmpty() && !s.startsWith("#")) n++;
         }
         return n;
+    }
+
+    /** The per-ID text patches of the enabled mods (rf4s-text.txt), merged in list order into files/text_patches.txt. */
+    static String textPatchFile(Context c) {
+        File out = new File(c.getFilesDir(), "text_patches.txt");
+        StringBuilder b = new StringBuilder();
+        File md = modsDir(c);
+        for (Mod m : list(c)) {
+            if (!m.enabled) continue;
+            File f = new File(new File(md, m.id), TEXT_FILE);
+            if (!f.isFile()) continue;
+            String t = readAll(f);
+            if (t.trim().isEmpty()) continue;
+            b.append(t);
+            if (t.charAt(t.length() - 1) != '\n') b.append('\n');
+        }
+        if (b.length() == 0) { out.delete(); return ""; }
+        writeText(out, b.toString());
+        return out.getAbsolutePath();
     }
 
     /**
@@ -447,7 +471,7 @@ final class Mods {
                 if (n.length() > 200 || n.indexOf('\0') >= 0) continue;
                 File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : low.equals(RT_IN_ZIP) ? RT_FILE
                         : low.equals(PLUGIN_MANIFEST_IN_ZIP) ? PLUGIN_MANIFEST : low.equals(PLUGIN_SO_IN_ZIP) ? PLUGIN_SO
-                        : low.equals(META_IN_ZIP) ? META_FILE : n);  // patches / rules / plugin stay out of Bundle/00_mods
+                        : low.equals(META_IN_ZIP) ? META_FILE : low.equals(TEXT_IN_ZIP) ? TEXT_FILE : n);  // patches / rules / plugin stay out of Bundle/00_mods
                 try (OutputStream o = new FileOutputStream(out)) {
                     byte[] b = new byte[65536];
                     for (int k; (k = z.read(b)) > 0; ) { total += k; if (total > MAX_TOTAL) throw new IOException("the mod is too large"); o.write(b, 0, k); }

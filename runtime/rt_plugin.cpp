@@ -16,15 +16,15 @@
 namespace {
 struct Plugin {
   std::string id, path;
-  uint32_t manifestApi = 0, perms = 0;
-  bool wantTick = false, wantMap = false, wantRecruit = false;
+  uint32_t manifestApi = 0, perms = 0, api = 0;
+  bool wantTick = false, wantMap = false, wantRecruit = false, wantTalk = false, wantInput = false;
   void* so = nullptr;
   uint32_t (*apiFn)() = nullptr;
   const char* const* (*hooksFn)() = nullptr;
   int (*initFn)(const Rf4sHost*) = nullptr;
   void (*tickFn)(uint64_t) = nullptr;
   void (*eventFn)(const Rf4sEvent*) = nullptr;
-  bool hasTick = false, hasMap = false, hasRecruit = false, disabled = false;
+  bool hasTick = false, hasMap = false, hasRecruit = false, hasTalk = false, hasInput = false, disabled = false;
   Rf4sHost host{};
 };
 std::vector<Plugin> g_plug;
@@ -33,6 +33,7 @@ unsigned long long g_frame = 0;
 bool g_haveMap = false;
 uint32_t g_lastMap = 0;
 
+u32 rd32(u64 a) { return greadable(a) ? *(u32*)a : 0; }
 bool permitted(uint32_t m) { return g_cur && (g_cur->perms & m); }
 int32_t h_read32(uint64_t a) { return (permitted(RF4S_PERM_MEM_READ) && greadable(a)) ? *(int32_t*)a : 0; }
 int32_t h_write32(uint64_t a, int32_t v) { if (permitted(RF4S_PERM_MEM_WRITE) && greadable(a)) { *(int32_t*)a = v; return 1; } return 0; }
@@ -47,6 +48,23 @@ uint64_t h_actor(int32_t i) {
 }
 void h_log(const char* s) { if (permitted(RF4S_PERM_LOG) && s) rlog("rtplugin: %s: %s", g_cur ? g_cur->id.c_str() : "?", s); }
 uint64_t h_frame() { return g_frame; }
+void h_toast(const char* s) { if (permitted(RF4S_PERM_UI) && s) host_toast(s); }
+uint32_t h_buttons() { return permitted(RF4S_PERM_INPUT) ? pad_buttons() : 0; }
+int64_t h_setting(const char* key, int64_t def) { return rtmods_setting(key ? key : "", (int)def); }
+int64_t h_call(uint64_t rva, int argc, const uint64_t* a) {
+  if (!permitted(RF4S_PERM_CALL)) return 0;
+  auto A = [&](int i) -> u64 { return (a && i < argc) ? a[i] : 0; };
+  u64 va = Recomp::BASE + rva;
+  switch (argc < 0 ? 0 : argc > 6 ? 6 : argc) {
+    case 0: return (int64_t)guest_call(va);
+    case 1: return (int64_t)guest_call(va, {A(0)});
+    case 2: return (int64_t)guest_call(va, {A(0), A(1)});
+    case 3: return (int64_t)guest_call(va, {A(0), A(1), A(2)});
+    case 4: return (int64_t)guest_call(va, {A(0), A(1), A(2), A(3)});
+    case 5: return (int64_t)guest_call(va, {A(0), A(1), A(2), A(3), A(4)});
+    default: return (int64_t)guest_call(va, {A(0), A(1), A(2), A(3), A(4), A(5)});
+  }
+}
 double nowMs() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
 u64 actorDirect(int i) { u64 p = *(u64*)(Recomp::BASE + 0xe15078 + 8 * (u64)i); return (p && !(p & 3) && greadable(p)) ? p : 0; }
 
@@ -73,31 +91,38 @@ void rtplugin_load(const char* indexPath) {
     if (sscanf(p, "%127s %15s %255s %255s %1023s", id, api, hk, pm, path) != 5) { rlog("rtplugin: bad line: %s", p); continue; }
     Plugin q; q.id = id; q.path = path; q.manifestApi = (uint32_t)atoi(api);
     if (q.manifestApi > RF4S_PLUGIN_API) { rlog("rtplugin: %s needs plugin api %u, this app has %d — skipped", id, q.manifestApi, RF4S_PLUGIN_API); continue; }
-    for (auto& h : splitCsv(hk)) { if (h == "tick") q.wantTick = true; else if (h == "mapchange") q.wantMap = true; else if (h == "recruit") q.wantRecruit = true; }
+    for (auto& h : splitCsv(hk)) { if (h == "tick") q.wantTick = true; else if (h == "mapchange") q.wantMap = true; else if (h == "recruit") q.wantRecruit = true;
+      else if (h == "talk") q.wantTalk = true; else if (h == "input") q.wantInput = true; }
     for (auto& x : splitCsv(pm)) {
       if (x == "mem.read") q.perms |= RF4S_PERM_MEM_READ; else if (x == "mem.write") q.perms |= RF4S_PERM_MEM_WRITE;
       else if (x == "party") q.perms |= RF4S_PERM_PARTY; else if (x == "log") q.perms |= RF4S_PERM_LOG;
+      else if (x == "ui") q.perms |= RF4S_PERM_UI; else if (x == "input") q.perms |= RF4S_PERM_INPUT; else if (x == "call") q.perms |= RF4S_PERM_CALL;
     }
     q.so = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!q.so) { rlog("rtplugin: %s: dlopen failed: %s", id, dlerror()); continue; }
     q.apiFn = sym<uint32_t(*)()>(q.so, "rf4s_plugin_api");
-    if (!q.apiFn || q.apiFn() != RF4S_PLUGIN_API) { rlog("rtplugin: %s: not a plugin for api %d — skipped", id, RF4S_PLUGIN_API); dlclose(q.so); continue; }
+    if (!q.apiFn || (q.apiFn() != 1 && q.apiFn() != 2)) { rlog("rtplugin: %s: not a plugin for api 1/2 — skipped", id); dlclose(q.so); continue; }
+    q.api = q.apiFn();
     q.hooksFn = sym<const char* const*(*)()>(q.so, "rf4s_plugin_hooks");
     if (q.hooksFn) { for (const char* const* h = q.hooksFn(); h && *h; h++) {
-        if (!strcmp(*h, "tick")) q.hasTick = true; else if (!strcmp(*h, "mapchange")) q.hasMap = true; else if (!strcmp(*h, "recruit")) q.hasRecruit = true; } }
+        if (!strcmp(*h, "tick")) q.hasTick = true; else if (!strcmp(*h, "mapchange")) q.hasMap = true; else if (!strcmp(*h, "recruit")) q.hasRecruit = true;
+        else if (!strcmp(*h, "talk")) q.hasTalk = true; else if (!strcmp(*h, "input")) q.hasInput = true; } }
     q.hasTick = q.hasTick && q.wantTick; q.hasMap = q.hasMap && q.wantMap; q.hasRecruit = q.hasRecruit && q.wantRecruit;
+    q.hasTalk = q.hasTalk && q.wantTalk; q.hasInput = q.hasInput && q.wantInput;
     q.tickFn = q.hasTick ? sym<void(*)(uint64_t)>(q.so, "rf4s_plugin_tick") : nullptr;
-    q.eventFn = (q.hasMap || q.hasRecruit) ? sym<void(*)(const Rf4sEvent*)>(q.so, "rf4s_plugin_event") : nullptr;
+    q.eventFn = (q.hasMap || q.hasRecruit || q.hasTalk || q.hasInput) ? sym<void(*)(const Rf4sEvent*)>(q.so, "rf4s_plugin_event") : nullptr;
     q.initFn = sym<int(*)(const Rf4sHost*)>(q.so, "rf4s_plugin_init");
-    q.host = {RF4S_PLUGIN_API, q.perms, h_read32, h_write32, h_read16, h_write16, h_read8, h_write8, h_actor, h_log, h_frame};
+    q.host = {RF4S_PLUGIN_API, q.perms, h_read32, h_write32, h_read16, h_write16, h_read8, h_write8, h_actor, h_log, h_frame,
+              h_toast, h_buttons, h_setting, h_call};
+    q.host.api = q.api;   // the api the plugin was built for
     g_plug.push_back(q);
     Plugin& b = g_plug.back();
     g_cur = &b;
     int rc = b.initFn ? b.initFn(&b.host) : 0;
     g_cur = nullptr;
     if (rc != 0) { rlog("rtplugin: %s: init returned %d — disabled", id, rc); b.disabled = true; continue; }
-    rlog("rtplugin: %s loaded (api %u, hooks%s%s%s, perms 0x%x)", id, b.manifestApi,
-         b.hasTick ? " tick" : "", b.hasMap ? " mapchange" : "", b.hasRecruit ? " recruit" : "", b.perms);
+    rlog("rtplugin: %s loaded (api %u, hooks%s%s%s%s%s, perms 0x%x)", id, b.manifestApi,
+         b.hasTick ? " tick" : "", b.hasMap ? " mapchange" : "", b.hasRecruit ? " recruit" : "", b.hasTalk ? " talk" : "", b.hasInput ? " input" : "", b.perms);
   }
   fclose(f);
   g_haveMap = false;
@@ -115,6 +140,24 @@ void rtplugin_tick() {
       Rf4sEvent ev{"mapchange", (int64_t)old, (int64_t)map};
       for (auto& b : g_plug) if (!b.disabled && b.hasMap && b.eventFn) { g_cur = &b; b.eventFn(&ev); g_cur = nullptr; }
     }
+  }
+  // talk: g_currentInteractionNpc pointer change -> event a = char id
+  static u64 lastTalk = 0;
+  u64 talk = *(u64*)(Recomp::BASE + 0xe3cb30);
+  if (talk != lastTalk) {
+    lastTalk = talk;
+    if (talk && greadable(talk)) {
+      Rf4sEvent tev{"talk", (int64_t)rd32(talk + 8), 0};
+      for (auto& b : g_plug) if (!b.disabled && b.hasTalk && b.eventFn) { g_cur = &b; b.eventFn(&tev); g_cur = nullptr; }
+    }
+  }
+  // input: newly pressed pad buttons
+  static u32 lastBtn = 0;
+  u32 btn = pad_buttons(), press = btn & ~lastBtn;
+  lastBtn = btn;
+  if (press) {
+    Rf4sEvent iev{"input", (int64_t)press, (int64_t)btn};
+    for (auto& b : g_plug) if (!b.disabled && b.hasInput && b.eventFn) { g_cur = &b; b.eventFn(&iev); g_cur = nullptr; }
   }
   for (auto& b : g_plug) {
     if (b.disabled || !b.hasTick || !b.tickFn) continue;

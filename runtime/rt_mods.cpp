@@ -640,6 +640,12 @@ void rtmods_tick() {
   saveVars();
 }
 
+int rtmods_setting(const char* key, int def) {
+  if (!key) return def;
+  for (auto& kv : g_set) if (kv.first == key) return (int)kv.second;
+  return def;
+}
+
 void rtmods_event_recruit(int slot, int ch) {
   if (!g_loaded) return;
   g_vars[(size_t)varOf("slot")] = slot; g_vars[(size_t)varOf("char")] = ch;

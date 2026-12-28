@@ -127,6 +127,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (!plugins.isEmpty()) a.add("plugins=" + plugins);
         String modset = Mods.settingsFile(this);  // mod settings (mod.json "settings"), read by scripts with setting("key")
         if (!modset.isEmpty()) a.add("modsettings=" + modset);
+        String textpatch = Mods.textPatchFile(this);  // per-ID text patch (rf4s-text.txt), applied when the TEXT archive is in memory
+        if (!textpatch.isEmpty()) a.add("textpatch=" + textpatch);
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }

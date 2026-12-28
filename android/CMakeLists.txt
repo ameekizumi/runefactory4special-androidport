@@ -12,7 +12,7 @@ add_subdirectory(${P}/third_party/sdl2-src/SDL2-2.32.10 sdl2)
 # zstd decoder (decompression only) for the SquashFS game image reader
 set(ZSTD ${P}/third_party/zstd)
 add_library(main SHARED ${P}/recomp/recomp.cpp ${P}/recomp/emit_int.cpp ${P}/recomp/emit_vec.cpp ${P}/runtime/rt_core.cpp ${P}/runtime/rt_crt.cpp
-  ${P}/runtime/rt_win.cpp ${P}/runtime/rt_gfx.cpp ${P}/runtime/rt_es.cpp ${P}/runtime/rt_pad.cpp ${P}/runtime/rt_comp.cpp ${P}/runtime/rt_video.cpp ${P}/runtime/rt_cheat.cpp ${P}/runtime/rt_trace.cpp ${P}/runtime/rt_mods.cpp ${P}/runtime/rt_plugin.cpp
+  ${P}/runtime/rt_win.cpp ${P}/runtime/rt_gfx.cpp ${P}/runtime/rt_es.cpp ${P}/runtime/rt_pad.cpp ${P}/runtime/rt_comp.cpp ${P}/runtime/rt_video.cpp ${P}/runtime/rt_cheat.cpp ${P}/runtime/rt_trace.cpp ${P}/runtime/rt_mods.cpp ${P}/runtime/rt_plugin.cpp ${P}/runtime/rt_text.cpp
   ${P}/runtime/sqfs.cpp ${P}/runtime/vfs.cpp ${P}/runtime/host_android.cpp
   ${ZSTD}/common/debug.c ${ZSTD}/common/entropy_common.c ${ZSTD}/common/error_private.c ${ZSTD}/common/fse_decompress.c ${ZSTD}/common/xxhash.c ${ZSTD}/common/zstd_common.c
   ${ZSTD}/decompress/huf_decompress.c ${ZSTD}/decompress/zstd_ddict.c ${ZSTD}/decompress/zstd_decompress.c ${ZSTD}/decompress/zstd_decompress_block.c)
