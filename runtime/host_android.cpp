@@ -248,11 +248,10 @@ static std::string opt(int c, char** v, const char* k, const char* d = "") {
   return d;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetLayout(JNIEnv*, jclass, jboolean n) { cfg.nintendoLayout = n; }
-extern "C" JNIEnv* SDL_AndroidGetJNIEnv(void);
 // A runtime mod's toast(): a short Android message on the game screen (GameActivity.showModToast).
 void host_toast(const char* text) {
   if (!text || !*text) return;
-  JNIEnv* env = SDL_AndroidGetJNIEnv();
+  JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();  // SDL 2 declares it as void*
   if (!env) return;
   jclass c = env->FindClass("com/amee/rf4s/GameActivity");
   if (!c) { env->ExceptionClear(); return; }
