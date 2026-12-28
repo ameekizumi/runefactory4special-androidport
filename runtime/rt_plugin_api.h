@@ -49,6 +49,10 @@ typedef struct Rf4sEvent {
   int64_t a, b;
 } Rf4sEvent;
 
+// Registers visible to a code hook (manifest "rvas"): same order as the x86-64 registers.
+// r[0]=rax r[1]=rcx r[2]=rdx r[3]=rbx r[4]=rsp r[5]=rbp r[6]=rsi r[7]=rdi r[8..15]=r8..r15
+typedef struct Rf4sRegs { uint64_t r[16]; } Rf4sRegs;
+
 // Exported by the plugin:
 //   uint32_t rf4s_plugin_api(void);                  REQUIRED, must return RF4S_PLUGIN_API
 //   const char* const* rf4s_plugin_hooks(void);      optional: NULL-terminated names of the hooks it handles
@@ -56,6 +60,8 @@ typedef struct Rf4sEvent {
 //   void rf4s_plugin_tick(uint64_t frame);           optional: every frame (only if manifest lists "tick")
 //   void rf4s_plugin_event(const Rf4sEvent* ev);     optional: "mapchange" / "recruit" when listed
 //   void rf4s_plugin_shutdown(void);                 optional
+//   void rf4s_plugin_codehook(uint32_t hookId, Rf4sRegs* regs);   optional: manifest "rvas" hook (id = "id" of the entry);
+//       called right before the instruction at that RVA, may change regs->r[] (takes effect for that instruction)
 
 #ifdef __cplusplus
 }

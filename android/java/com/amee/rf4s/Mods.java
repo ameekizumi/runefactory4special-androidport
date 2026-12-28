@@ -66,6 +66,7 @@ final class Mods {
         boolean plugin, pluginTrusted;
         String pluginId = "", pluginVersion = "", pluginDigest = "", pluginHooks = "", pluginPerms = "";
         int pluginApi;
+        org.json.JSONArray pluginRvas;   // manifest "rvas": [{rva, expect, id}] code hooks
         // mod.json manifest
         boolean meta;
         String version = "", author = "", description = "";
@@ -146,6 +147,7 @@ final class Mods {
                     m.pluginApi = j.optInt("api", 0);
                     m.pluginHooks = joinJson(j.optJSONArray("hooks"));
                     m.pluginPerms = joinJson(j.optJSONArray("permissions"));
+                    m.pluginRvas = j.optJSONArray("rvas");
                     m.pluginDigest = digestHex(pm, pso);
                     m.plugin = !m.pluginId.isEmpty() && m.pluginApi > 0;
                     m.pluginTrusted = m.plugin && m.pluginDigest.equals(set.get("plugintrust." + id, ""));
@@ -255,14 +257,26 @@ final class Mods {
         File out = new File(c.getFilesDir(), "plugins_index.txt");
         StringBuilder b = new StringBuilder();
         File md = modsDir(c);
+        int pidx = 0;
         for (Mod m : list(c)) {
             if (!m.enabled || !m.plugin || !m.pluginTrusted || m.pluginApi > PLUGIN_API) continue;
             File so = new File(new File(md, m.id), PLUGIN_SO);
             if (!so.isFile()) continue;
-            b.append(m.pluginId).append(' ').append(m.pluginApi).append(' ')
+            b.append("P ").append(m.pluginId).append(' ').append(m.pluginApi).append(' ')
              .append(m.pluginHooks.isEmpty() ? "-" : m.pluginHooks).append(' ')
              .append(m.pluginPerms.isEmpty() ? "-" : m.pluginPerms).append(' ')
              .append(so.getAbsolutePath()).append('\n');
+            if (m.pluginRvas != null) for (int i = 0; i < m.pluginRvas.length(); i++) {
+                org.json.JSONObject rv = m.pluginRvas.optJSONObject(i);
+                if (rv == null) continue;
+                String rva = rv.optString("rva", "").trim().toLowerCase(Locale.ROOT);
+                if (rva.startsWith("0x")) rva = rva.substring(2);
+                String ex = rv.optString("expect", "-").trim().toLowerCase(Locale.ROOT).replace(" ", "");
+                if (ex.startsWith("0x")) ex = ex.substring(2);
+                if (!rva.matches("[0-9a-f]{1,7}") || !(ex.equals("-") || (ex.matches("[0-9a-f]+") && ex.length() % 2 == 0))) continue;
+                b.append("H ").append(pidx).append(' ').append(rv.optInt("id", 0)).append(' ').append(rva).append(' ').append(ex.isEmpty() ? "-" : ex).append('\n');
+            }
+            pidx++;
         }
         if (b.length() == 0) { out.delete(); return ""; }
         writeText(out, b.toString());

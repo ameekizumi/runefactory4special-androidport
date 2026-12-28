@@ -74,7 +74,7 @@ struct Stmt {
   Expr* target = nullptr; Expr* value = nullptr; Expr* ret = nullptr;
   std::vector<Stmt*> body, els; std::vector<Expr*> list; int var = -1;
 };
-struct Handler { int kind = 0; int every = 1; std::vector<Stmt*> body; };   // kind: 0 tick 1 mapchange 2 recruit 3 talk 4 input
+struct Handler { int kind = 0; int every = 1; std::vector<Stmt*> body; };   // kind: 0 tick 1 mapchange 2 recruit 3 talk 4 input 5 event
 struct Func { std::string name; std::vector<int> params; std::vector<Stmt*> body; };
 
 std::vector<Handler> g_h;
@@ -261,6 +261,7 @@ std::vector<Stmt*> parseBlock(Parser& P, const char* stop1, const char* stop2) {
       else if (hook == "recruit") h.kind = 2;
       else if (hook == "talk") h.kind = 3;
       else if (hook == "input") h.kind = 4;
+      else if (hook == "event") h.kind = 5;
       else { P.err = true; break; }
       if (!P.eatOp(":")) { P.err = true; break; }
       h.body = parseBlock(P, "end", nullptr);
@@ -363,6 +364,18 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
     std::string k = S(0);
     for (auto& kv : g_set) if (kv.first == k) return kv.second;
     return a.size() >= 2 ? A(1) : 0;
+  }
+  if (n == "emit") {
+    static int depth = 0;
+    if (depth > 4) return 0;   // moderate recursion: an event handler that emits again is allowed a few levels
+    i64 id = A(0), x = A(1), y = A(2);
+    g_vars[(size_t)varOf("ev")] = id; g_vars[(size_t)varOf("ev_a")] = x; g_vars[(size_t)varOf("ev_b")] = y;
+    Run r2; r2.steps = r.steps; depth++;
+    for (auto& h : g_h) if (h.kind == 5) execBlock(h.body, r2);
+    depth--;
+    r.steps = r2.steps;
+    if (r2.aborted) r.aborted = true;
+    return 0;
   }
   if (n == "modvar") {
     std::string key = S(0);
@@ -601,6 +614,7 @@ void rtmods_load(const char* path) {
   g_loaded = true; g_frames = 0; g_have_map = false; g_lastTalk = 0; g_lastBtn = 0;
   // bind event globals so scripts can name them even when empty
   varOf("map"); varOf("map_old"); varOf("slot"); varOf("char"); varOf("talk"); varOf("input"); varOf("input_all");
+  varOf("ev"); varOf("ev_a"); varOf("ev_b");
   rlog("rtmods: %zu handler(s), %zu func(s), %zu variable(s) from %s", g_h.size(), g_fn.size(), g_varnames.size(), path);
   { Run r; execBlock(init, r); }   // top level statements run once at start (an init block)
 }

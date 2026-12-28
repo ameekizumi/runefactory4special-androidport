@@ -318,3 +318,15 @@ count = 113348          # the archive to patch, chosen by its number of entries 
 | `call(rva, argc, argv)` | `call` | runs the game function at `RF4S.exe + rva` (win64 args, up to 6), returns RAX — powerful and able to crash; only for trusted plugins |
 
 New hooks for `rf4s_plugin_hooks` / manifest `hooks`: **`talk`** (event `a` = char id of the NPC talked to) and **`input`** (event `a` = newly pressed buttons, `b` = held). Add the matching strings to the manifest `permissions` (`ui`, `input`, `call`).
+
+#### Plugin code hooks (manifest "rvas") and script events (0.10.29)
+
+A plugin can run code right before a game instruction by listing hooks in `rf4s-plugin.json`:
+
+```json
+{ "rvas": [ { "rva": "0x1ea0e2", "expect": "6683ff30", "id": 1 } ] }
+```
+
+The app checks the expected bytes (a mismatch skips that hook, so a hook for another game version never fires), registers it with the recompiler before translation and calls the plugin's `void rf4s_plugin_codehook(uint32_t id, Rf4sRegs* regs)` (id = the `id` from the manifest; `regs->r[0..15]` = rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8..r15). Register changes take effect for that instruction. The plugin must export `rf4s_plugin_codehook` (use `Rf4sRegs` from `runtime/rt_plugin_api.h`, API 2). `call()` (v2 host) plus a code hook is the full replacement for a C++ hot patch.
+
+Scripts got a tiny **event bus**: `emit(id, a, b)` runs every `on event:` handler; they read globals `ev` (id), `ev_a`, `ev_b`. Recursion is limited (4 levels).

@@ -319,6 +319,10 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
     if (!pf.empty()) recomp_patches(g_rec, pf);
   }
   cheat_hooks(g_rec);
+  {  // plugin code hooks (manifest "rvas") must be known before the translation
+    std::string pi = opt(c, v, "plugins");
+    if (!pi.empty()) rtplugin_preload(g_rec, pi.c_str());
+  }
   g_rec.translate();
   rlog("translated %zu instructions in %.1f s", g_rec.st.insns, now() - t);
   galloc(16);

@@ -24,10 +24,13 @@ struct Plugin {
   int (*initFn)(const Rf4sHost*) = nullptr;
   void (*tickFn)(uint64_t) = nullptr;
   void (*eventFn)(const Rf4sEvent*) = nullptr;
+  void (*codeFn)(uint32_t, Rf4sRegs*) = nullptr;
   bool hasTick = false, hasMap = false, hasRecruit = false, hasTalk = false, hasInput = false, disabled = false;
   Rf4sHost host{};
 };
 std::vector<Plugin> g_plug;
+struct CodeHook { int pluginIndex = -1; uint32_t hookId = 0, rva = 0; bool active = false; };
+std::vector<CodeHook> g_ch;   // hooks registered by rtplugin_preload (manifest "rvas"), id 100 + index
 Plugin* g_cur = nullptr;
 unsigned long long g_frame = 0;
 bool g_haveMap = false;
@@ -87,8 +90,10 @@ void rtplugin_load(const char* indexPath) {
     char* p = line; while (*p == ' ' || *p == '\t') p++;
     char* e = p + strlen(p); while (e > p && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) *--e = 0;
     if (!*p || *p == '#') continue;
+    if (*p == 'H') continue;   // hook line, already read by rtplugin_preload
+    char tag[4] = "";
     char id[128] = "", api[16] = "", hk[256] = "", pm[256] = "", path[1024] = "";
-    if (sscanf(p, "%127s %15s %255s %255s %1023s", id, api, hk, pm, path) != 5) { rlog("rtplugin: bad line: %s", p); continue; }
+    if (sscanf(p, "%3s %127s %15s %255s %255s %1023s", tag, id, api, hk, pm, path) != 6 || strcmp(tag, "P") != 0) { rlog("rtplugin: bad line: %s", p); continue; }
     Plugin q; q.id = id; q.path = path; q.manifestApi = (uint32_t)atoi(api);
     if (q.manifestApi > RF4S_PLUGIN_API) { rlog("rtplugin: %s needs plugin api %u, this app has %d — skipped", id, q.manifestApi, RF4S_PLUGIN_API); continue; }
     for (auto& h : splitCsv(hk)) { if (h == "tick") q.wantTick = true; else if (h == "mapchange") q.wantMap = true; else if (h == "recruit") q.wantRecruit = true;
@@ -115,6 +120,9 @@ void rtplugin_load(const char* indexPath) {
     q.host = {RF4S_PLUGIN_API, q.perms, h_read32, h_write32, h_read16, h_write16, h_read8, h_write8, h_actor, h_log, h_frame,
               h_toast, h_buttons, h_setting, h_call};
     q.host.api = q.api;   // the api the plugin was built for
+    int myIndex = (int)g_plug.size();
+    q.codeFn = sym<void(*)(uint32_t, Rf4sRegs*)>(q.so, "rf4s_plugin_codehook");
+    for (auto& hc : g_ch) if (hc.pluginIndex == myIndex && q.codeFn) hc.active = true;
     g_plug.push_back(q);
     Plugin& b = g_plug.back();
     g_cur = &b;
@@ -127,6 +135,53 @@ void rtplugin_load(const char* indexPath) {
   fclose(f);
   g_haveMap = false;
   rlog("rtplugin: %zu native plugin(s)", g_plug.size());
+}
+
+// Called BEFORE the recompiler translates the game code (host_android SDL_main): reads the hook lines of the plugin
+// list and adds them to the recompiler as hooks 100+k, so a plugin's code hook fires before the instruction at that RVA.
+void rtplugin_preload(Recomp& r, const char* indexPath) {
+  g_ch.clear();
+  if (!indexPath || !*indexPath) return;
+  FILE* f = fopen(indexPath, "r");
+  if (!f) return;
+  char line[2048];
+  while (fgets(line, sizeof line, f)) {
+    char* p = line; while (*p == ' ' || *p == '\t') p++;
+    char* e = p + strlen(p); while (e > p && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) *--e = 0;
+    if (*p != 'H') continue;
+    int pi = -1; unsigned hid = 0, rva = 0; char ex[256] = "";
+    if (sscanf(p, "H %d %u %x %255s", &pi, &hid, &rva, ex) != 4) { rlog("rtplugin: bad hook line: %s", p); continue; }
+    bool ok = true;
+    if (strcmp(ex, "-") != 0) {
+      size_t n = strlen(ex);
+      if (n % 2 || rva + n / 2 > r.image.size()) ok = false;
+      else for (size_t i = 0; ok && i < n; i += 2) { unsigned v = 0; sscanf(ex + i, "%2x", &v); if (r.image[rva + i / 2] != (uint8_t)v) ok = false; }
+    }
+    if (!ok) { rlog("rtplugin: hook for plugin #%d at %x: expected bytes differ in this game — skipped", pi, rva); continue; }
+    int idx = (int)g_ch.size();
+    g_ch.push_back({pi, hid, rva, false});   // active becomes true when that plugin's .so has the callback
+    r.hooks.push_back({rva, 0, (u32)(100 + idx)});
+  }
+  fclose(f);
+  rlog("rtplugin: %zu code hook(s) registered before translation", g_ch.size());
+}
+
+void rtplugin_flags(u32* on) {
+  for (size_t i = 0; i < g_ch.size() && 100 + i < 128; i++) on[100 + i] = 1;
+}
+
+void rtplugin_codehook(Ctx* c, u32 k) {
+  if (k >= g_ch.size()) return;
+  CodeHook& h = g_ch[k];
+  if (!h.active || h.pluginIndex < 0 || h.pluginIndex >= (int)g_plug.size()) return;
+  Plugin& p = g_plug[h.pluginIndex];
+  if (p.disabled || !p.codeFn) return;
+  Rf4sRegs regs;
+  for (int i = 0; i < 16; i++) regs.r[i] = c->gpr[i];
+  g_cur = &p;
+  p.codeFn(h.hookId, &regs);
+  g_cur = nullptr;
+  for (int i = 0; i < 16; i++) c->gpr[i] = regs.r[i];
 }
 
 void rtplugin_tick() {
@@ -177,7 +232,57 @@ void rtplugin_event_recruit(int slot, int ch) {
   for (auto& b : g_plug) if (!b.disabled && b.hasRecruit && b.eventFn) { g_cur = &b; b.eventFn(&ev); g_cur = nullptr; }
 }
 #else
+void rtplugin_preload(Recomp&, const char*) {}
+void rtplugin_flags(u32*) {}
+void rtplugin_codehook(Ctx*, u32) {}
 void rtplugin_load(const char*) {}
+// Called BEFORE the recompiler translates the game code (host_android SDL_main): reads the hook lines of the plugin
+// list and adds them to the recompiler as hooks 100+k, so a plugin's code hook fires before the instruction at that RVA.
+void rtplugin_preload(Recomp& r, const char* indexPath) {
+  g_ch.clear();
+  if (!indexPath || !*indexPath) return;
+  FILE* f = fopen(indexPath, "r");
+  if (!f) return;
+  char line[2048];
+  while (fgets(line, sizeof line, f)) {
+    char* p = line; while (*p == ' ' || *p == '\t') p++;
+    char* e = p + strlen(p); while (e > p && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) *--e = 0;
+    if (*p != 'H') continue;
+    int pi = -1; unsigned hid = 0, rva = 0; char ex[256] = "";
+    if (sscanf(p, "H %d %u %x %255s", &pi, &hid, &rva, ex) != 4) { rlog("rtplugin: bad hook line: %s", p); continue; }
+    bool ok = true;
+    if (strcmp(ex, "-") != 0) {
+      size_t n = strlen(ex);
+      if (n % 2 || rva + n / 2 > r.image.size()) ok = false;
+      else for (size_t i = 0; ok && i < n; i += 2) { unsigned v = 0; sscanf(ex + i, "%2x", &v); if (r.image[rva + i / 2] != (uint8_t)v) ok = false; }
+    }
+    if (!ok) { rlog("rtplugin: hook for plugin #%d at %x: expected bytes differ in this game — skipped", pi, rva); continue; }
+    int idx = (int)g_ch.size();
+    g_ch.push_back({pi, hid, rva, false});   // active becomes true when that plugin's .so has the callback
+    r.hooks.push_back({rva, 0, (u32)(100 + idx)});
+  }
+  fclose(f);
+  rlog("rtplugin: %zu code hook(s) registered before translation", g_ch.size());
+}
+
+void rtplugin_flags(u32* on) {
+  for (size_t i = 0; i < g_ch.size() && 100 + i < 128; i++) on[100 + i] = 1;
+}
+
+void rtplugin_codehook(Ctx* c, u32 k) {
+  if (k >= g_ch.size()) return;
+  CodeHook& h = g_ch[k];
+  if (!h.active || h.pluginIndex < 0 || h.pluginIndex >= (int)g_plug.size()) return;
+  Plugin& p = g_plug[h.pluginIndex];
+  if (p.disabled || !p.codeFn) return;
+  Rf4sRegs regs;
+  for (int i = 0; i < 16; i++) regs.r[i] = c->gpr[i];
+  g_cur = &p;
+  p.codeFn(h.hookId, &regs);
+  g_cur = nullptr;
+  for (int i = 0; i < 16; i++) c->gpr[i] = regs.r[i];
+}
+
 void rtplugin_tick() {}
 void rtplugin_event_recruit(int, int) {}
 #endif

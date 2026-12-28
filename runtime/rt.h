@@ -100,6 +100,9 @@ u32 pad_buttons();                 // held pad buttons (same bitmask as SDL_CONT
 void host_toast(const char* text);   // short message on the game screen (Android toast)
 // rt_plugin.cpp: native plugins (.so), api v1 (see rt_plugin_api.h)
 void rtplugin_load(const char* indexPath);
+void rtplugin_preload(Recomp& r, const char* indexPath);  // before translate: manifest "rvas" hooks
+void rtplugin_codehook(Ctx* c, u32 i);
+void rtplugin_flags(u32* on);   // turns the registered code hooks on in the hookOn table
 void rtplugin_tick();
 void rtplugin_event_recruit(int slot, int ch);
 // rt_trace.cpp: diagnostic sampling of the game machine code that runs (own file, lines start with '##')

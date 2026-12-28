@@ -61,7 +61,8 @@ void cheat_hooks(Recomp& r) {  // before the translation
   }
 }
 static void update();
-u32* cheat_flags() { if (!g_on) { g_on = (u32*)galloc(64, 64); update(); } return g_on; }
+u32* cheat_flags() { if (!g_on) { g_on = (u32*)galloc(512, 64); for (int i = 0; i < 64; i++) g_on[i] = 0; update(); } return g_on; }
+void cheat_flag_slot(int id, u32 v) { if (g_on && id >= 0 && id < 128) g_on[id] = v; }
 static void update() {
   auto v = [](int i) { return g_val[i].load(); };
   bool on[H_COUNT] = {};
@@ -70,6 +71,7 @@ static void update() {
   on[H_NPC] = v(NPC_MAX) || v(NPC) != 100; on[H_MONSTER] = v(MONSTER_MAX) || v(MONSTER) != 100; on[H_ALLY] = v(ALLY_HP);
   on[H_REC_ADD] = on[H_REC_FULL] = on[H_REC_HOST] = on[H_REC_NPC] = true;  // diagnostics for the party mod (log only)
   for (int i = 0; i < H_COUNT; i++) cheat_flags()[i] = on[i];
+  rtplugin_flags(cheat_flags());   // plugin code hooks are always on
 }
 // Gains only: losses stay as they are. most = what a "max" cheat gives in one go; the game limits the total itself
 static int gain(int n, int maxId, int id, int most) {
@@ -80,6 +82,7 @@ static int gain(int n, int maxId, int id, int most) {
 void cheat_hook(Ctx* c, u32 i) {
   enum { AX, CXR, DX, BX, SP, BP, SI, DI };
   c->skip = 0;
+  if (i >= 100) { rtplugin_codehook(c, i - 100); return; }   // plugin code hooks (rtplugin_preload)
   if (title()) return;
   u64* r = c->gpr;
   switch (i) {
