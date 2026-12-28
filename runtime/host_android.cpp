@@ -286,6 +286,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   if (!log.empty()) { std::string old = log + ".old"; rename(log.c_str(), old.c_str()); if (!freopen(log.c_str(), "a", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf4s", "no log file"); }  // append: Java writes lines too, offsets must not clash
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }
   cfg.gameDir = opt(c, v, "game"); cfg.saveDir = opt(c, v, "save"); cfg.nintendoLayout = opt(c, v, "layout") == "nintendo"; cfg.trace = opt(c, v, "trace") == "1";
+  cfg.codeTrace = opt(c, v, "codetrace");  // diagnostic: code-trace file path (empty = off)
   g_es = true;
   // the game folder may also be a SquashFS image (.sqsh); loose overlay files (the mod) stay on top of it
   {

@@ -228,12 +228,14 @@ bool rt_start(Recomp& r, std::string& err) {
   }
   rlog("imports %zu, not implemented %d", r.imports.size(), missing);
   self();
+  if (!cfg.codeTrace.empty()) { trace_init(r); trace_begin(cfg.codeTrace.c_str()); }  // diagnostic code trace (Android)
   for (size_t k = r.mods.size(); k-- > 1;) {
     u64 ok = guest_call(Recomp::BASE + r.mods[k].entry, {Recomp::BASE + r.mods[k].rva, 1, 0});
     if (!(u32)ok) { err = "library start failed: " + r.mods[k].path; return false; }
     rlog("started %s", r.mods[k].path.c_str());
   }
   u64 code0 = guest_call(Recomp::BASE + r.mods[0].entry);
+  if (!cfg.codeTrace.empty()) trace_end();
   rlog("game returned %llu", (unsigned long long)code0);
   return true;
 }

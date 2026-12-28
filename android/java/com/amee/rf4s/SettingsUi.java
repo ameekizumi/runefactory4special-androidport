@@ -312,8 +312,23 @@ final class SettingsUi {
             v -> host.onExportLog()));
         col.addView(Ui.note(a, L.t("The same log is always written to Android/data/com.amee.rf4s/files/log.txt, and the previous run to log.txt.old.",
             "Log yang sama selalu ditulis ke Android/data/com.amee.rf4s/files/log.txt, dan sesi sebelumnya ke log.txt.old.")));
-        col.addView(Ui.note(a, L.t("Game version 0.10.12 · Rune Factory 4 Special Android port", "Versi aplikasi 0.10.12 · Port Android Rune Factory 4 Special")));
+        // diagnostics for mod development
+        col.addView(Ui.sectionLabel(a, L.t("Diagnostics (mod development)", "Diagnostik (pengembangan mod)")));
+        Ui.ToggleRow trace = Ui.toggleRow(a, L.t("Game code trace", "Jejak kode game"),
+            L.t("Samples the game machine code that runs 250 times a second into its own code-trace.txt (a separate file; its lines start with ##), to see which code of RF4S.exe a mod should change. The main log only gets two marked lines. Needs a game restart.",
+                "Mengambil sampel kode mesin game yang berjalan 250 kali per detik ke code-trace.txt tersendiri (file terpisah; barisnya diawali ##), untuk melihat kode RF4S.exe mana yang perlu diubah sebuah mod. Log utama hanya mendapat dua baris bertanda. Perlu mulai ulang game."),
+            "on".equals(set.get("diag.codetrace", "off")),
+            (b, checked) -> { set.set("diag.codetrace", checked ? "on" : "off"); host.onSetting("diag.codetrace"); });
+        col.addView(trace.view);
+        col.addView(Ui.note(a, L.t("Code trace writes code-trace.txt next to log.txt (it is included in Export log inside a clearly marked CODE TRACE section).",
+            "Jejak kode menulis code-trace.txt di sebelah log.txt (ikut disertakan di Ekspor log dalam bagian CODE TRACE yang ditandai jelas).")));
+        col.addView(Ui.note(a, L.t("Game version " + versionName(a) + " · Rune Factory 4 Special Android port",
+            "Versi aplikasi " + versionName(a) + " · Port Android Rune Factory 4 Special")));
         return scroll(col);
+    }
+
+    private static String versionName(Activity a) {
+        try { return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
     }
 
     /** One row for the game source: asks whether it is the PC folder or a .sqsh image file, then opens that picker. */

@@ -59,7 +59,7 @@ final class LogExport {
         return true;
     }
 
-    /** Writes log.txt and, after a separator, the previous run (log.txt.old). */
+    /** Writes log.txt and, after a separator, the previous run (log.txt.old), then the separate code-trace.txt in its own marked section. */
     private static void writeTo(Activity a, OutputStream o) throws IOException {
         File dir = a.getExternalFilesDir(null);
         File log = new File(dir, "log.txt"), old = new File(dir, "log.txt.old");
@@ -72,6 +72,12 @@ final class LogExport {
         if (old.isFile()) {
             o.write("\n\n===== previous run (log.txt.old) =====\n".getBytes("UTF-8"));
             try (InputStream i = new FileInputStream(old)) { for (int k; (k = i.read(b)) > 0; ) o.write(b, 0, k); }
+            n++;
+        }
+        File trace = new File(dir, "code-trace.txt");
+        if (trace.isFile()) {
+            o.write("\n\n===== CODE TRACE (separate file code-trace.txt; lines starting with ## are header, <rva> <hits> <pct> <func>+<off> is executed game code) =====\n".getBytes("UTF-8"));
+            try (InputStream i = new FileInputStream(trace)) { for (int k; (k = i.read(b)) > 0; ) o.write(b, 0, k); }
             n++;
         }
         if (n == 0) o.write("(no log file yet)\n".getBytes("UTF-8"));
