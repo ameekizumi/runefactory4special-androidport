@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -145,7 +146,15 @@ FILE* vfs_open(const std::string& hostPath, const char* mode) {
     std::string real;
     if (overlayResolve(rel, real)) {
       FILE* f = fopen(real.c_str(), "rb");
-      if (f) return f;
+      if (f) {
+        static std::vector<std::string> logged;  // one line per opened overlay file (the g_m lock is held)
+        if (std::find(logged.begin(), logged.end(), rel) == logged.end() && logged.size() < 400) {
+          logged.push_back(rel);
+          fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+          rlog("vfs: overlay %s (%ld bytes)", rel.c_str(), sz);
+        }
+        return f;
+      }
     }
     bool write = mode && (strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+'));
     if (write) {

@@ -33,7 +33,7 @@ static u64 item() {
 }
 
 // ---- spots in the program
-enum { H_GOD, H_DAMAGE, H_DAY, H_ITEM, H_KEEP, H_EXP, H_SKILL, H_NPC, H_MONSTER, H_ALLY, H_COUNT };
+enum { H_GOD, H_DAMAGE, H_DAY, H_ITEM, H_KEEP, H_EXP, H_SKILL, H_NPC, H_MONSTER, H_ALLY, H_REC_ADD, H_REC_FULL, H_REC_HOST, H_REC_NPC, H_COUNT };
 struct Spot { u32 rva, skip; const char* bytes; int n; };
 static const Spot SPOTS[H_COUNT] = {
   {0xa2b28, 0xa2b7d, "\x81\x7f\x50\x00\x40\xfd\xff", 7},  // an attack (rdi) is about to be compared with a target (rbx)
@@ -46,6 +46,10 @@ static const Spot SPOTS[H_COUNT] = {
   {0x225eaf, 0, "\x0f\xb7\xf1\x66\x83\xf9\x16", 7},       // r15d = friendship gained with a villager
   {0x1e4123, 0, "\x03\xc8", 2},                           // ecx = friendship gained with a monster
   {0x16400c, 0, "\x8b\x08\x39\x4b\x20", 5},               // rax = values of a companion
+  {0x1ea0e2, 0, "\x66\x83\xff\x30\x72\x14", 6},           // diagnostic: companion add path, cl = slot, di = char id
+  {0x1ea03d, 0, "\x33\xc9\x48\x89\x74\x24\x50", 7},       // diagnostic: party full, dismissing companion 1
+  {0x212340, 0, "\x48\x83\xec\x28\x48\x8b\x05", 6},       // diagnostic: script RecruitHostNpcToParty
+  {0x212090, 0, "\x48\x83\xec\x28\x48\x85\xd2", 6},       // diagnostic: script RecruitNpcToParty
 };
 static u32* g_on;
 static u32 g_found;
@@ -64,6 +68,7 @@ static void update() {
   on[H_GOD] = v(GOD); on[H_DAMAGE] = v(ONE_HIT) || v(DAMAGE) != 100; on[H_DAY] = v(FREEZE) || v(DAY_SPEED) != 100; on[H_ITEM] = true;
   on[H_KEEP] = v(KEEP_ITEMS); on[H_EXP] = v(EXP_MAX) || v(EXP) != 100; on[H_SKILL] = v(SKILL_MAX) || v(SKILL) != 100;
   on[H_NPC] = v(NPC_MAX) || v(NPC) != 100; on[H_MONSTER] = v(MONSTER_MAX) || v(MONSTER) != 100; on[H_ALLY] = v(ALLY_HP);
+  on[H_REC_ADD] = on[H_REC_FULL] = on[H_REC_HOST] = on[H_REC_NPC] = true;  // diagnostics for the party mod (log only)
   for (int i = 0; i < H_COUNT; i++) cheat_flags()[i] = on[i];
 }
 // Gains only: losses stay as they are. most = what a "max" cheat gives in one go; the game limits the total itself
@@ -94,6 +99,15 @@ void cheat_hook(Ctx* c, u32 i) {
     case H_NPC: r[15] = (u32)gain((int)r[15], NPC_MAX, NPC, 9999999); break;
     case H_MONSTER: r[CXR] = (u32)gain((int)r[CXR], MONSTER_MAX, MONSTER, 9999999); break;
     case H_ALLY: if (at<int>(r[AX]) > 0 && at<int>(r[AX] + 8) > 0) at<int>(r[AX]) = at<int>(r[AX] + 8); break;
+    case H_REC_ADD: {  // a companion is being added into this slot
+      int n = 0;
+      for (int k = 0; k < 5; k++) { u64 p = at<u64>(g(0xe15078) + 8 * k); if (p && !(p & 3) && greadable(p)) n++; }
+      rlog("dbg: recruit add slot=%d char=%d party(arrays)=%d", (int)(r[CXR] & 0xff), (int)(r[DI] & 0xffff), n);
+      break;
+    }
+    case H_REC_FULL: rlog("dbg: recruit PARTY FULL path -> dismiss companion 1"); break;
+    case H_REC_HOST: rlog("dbg: script op RecruitHostNpcToParty"); break;
+    case H_REC_NPC: rlog("dbg: script op RecruitNpcToParty"); break;
   }
 }
 
@@ -102,7 +116,7 @@ struct Value { int id; u32 rva; int most; };
 static const Value VALUES[] = {{MONEY, 0xe94fa0, 2000000000}, {POINTS, 0xe9ac08, 99999}, {LUMBER, 0xe94fa4, 50000}, {STONE, 0xe94fa8, 50000}, {COMPOST, 0xe94fac, 50000}, {TOURISTS, 0xe9ac0c, 99999999}};
 static bool g_known;  // all spots fit, so the addresses of the values do too
 void cheat_tick() {  // on the game's own thread between two frames
-  g_known = g_found == (1u << H_COUNT) - 1;
+  g_known = (g_found & ((1u << (H_ALLY + 1)) - 1)) == ((1u << (H_ALLY + 1)) - 1);
   u64 p = g_known ? player() : 0;
   if (!p) return;
   u64 s = ptr(p + 0x130);
