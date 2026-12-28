@@ -16,6 +16,7 @@ struct Config {
   std::string codeTrace;          // when not empty: diagnostic file for the sampled game code trace (Android)
   std::string rtMods;             // when not empty: runtime-mod rules file (rf4s-runtime.txt of the enabled mods)
   std::string plugins;            // when not empty: list of trusted native plugins (.so) to load (one per line)
+  std::string modSettings;        // when not empty: "<key> <value>" lines with the mod settings (builtin setting())
   bool nintendoLayout = false;    // swap A/B and X/Y
   bool trace = false;
 };
@@ -88,6 +89,7 @@ int recomp_patches(Recomp& r, const std::string& path);
 void rtmods_load(const char* path);
 void rtmods_tick();
 void rtmods_event_recruit(int slot, int ch);
+void rtmods_settings(const char* path);
 // host functions used by runtime mods / scripts
 u32 pad_buttons();                 // held pad buttons (same bitmask as SDL_CONTROLLER_BUTTON n)
 void host_toast(const char* text);   // short message on the game screen (Android toast)

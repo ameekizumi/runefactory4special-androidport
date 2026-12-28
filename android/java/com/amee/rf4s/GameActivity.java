@@ -125,6 +125,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (!rt.isEmpty()) a.add("rtmods=" + rt);
         String plugins = Mods.pluginsFile(this);  // trusted native plugins (.so) enabled in the mods list; "" = none
         if (!plugins.isEmpty()) a.add("plugins=" + plugins);
+        String modset = Mods.settingsFile(this);  // mod settings (mod.json "settings"), read by scripts with setting("key")
+        if (!modset.isEmpty()) a.add("modsettings=" + modset);
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }

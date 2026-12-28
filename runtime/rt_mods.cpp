@@ -84,6 +84,7 @@ std::vector<std::string> g_varnames;
 std::vector<std::vector<i64>> g_lists;
 std::string g_varsPath;
 std::vector<std::pair<std::string, i64>> g_mv;
+std::vector<std::pair<std::string, i64>> g_set;   // mod settings ("<key> <value>" from mod.json settings)
 bool g_mvDirty = false;
 bool g_loaded = false;
 unsigned g_frames = 0;
@@ -133,7 +134,7 @@ bool lex(const char* src, std::vector<Tok>& out, std::string& err) {
     if (!strncmp(s, "==", 2)) two = "=="; else if (!strncmp(s, "!=", 2)) two = "!="; else if (!strncmp(s, "<=", 2)) two = "<=";
     else if (!strncmp(s, ">=", 2)) two = ">="; else if (!strncmp(s, "&&", 2)) two = "&&"; else if (!strncmp(s, "||", 2)) two = "||";
     if (two) { out.push_back({T_OP, 0, two}); s += 2; continue; }
-    if (strchr("+-*/%<>!=(),:.[]", c)) { out.push_back({T_OP, 0, std::string(1, c)}); s++; continue; }
+    if (strchr("+-*/%<>!=(),:.[]&|", c)) { out.push_back({T_OP, 0, std::string(1, c)}); s++; continue; }
     err = std::string("unexpected character: ") + c; return false;
   }
   out.push_back({T_END, 0, ""});
@@ -201,6 +202,10 @@ Expr* parseMul(Parser& P) {
 Expr* parseAdd(Parser& P) {
   Expr* e = parseMul(P);
   while (P.isOp("+") || P.isOp("-")) { char op = P.cur().s[0]; P.adv(); Expr* b = newExpr(Expr::BIN); b->op = op; b->a = e; b->b = parseMul(P); e = b; }
+  while (P.isOp("&") || P.isOp("|")) {   // bitwise and/or (logical && and || are handled higher up)
+    char op = P.cur().s[0] == '&' ? 'a' : 'o'; P.adv();
+    Expr* b = newExpr(Expr::BIN); b->op = op; b->a = e; b->b = parseMul(P); e = b;
+  }
   return e;
 }
 Expr* parseCmp(Parser& P) {
@@ -354,6 +359,11 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
   if (n == "len") { i64 v = A(0); return isList(v) ? (i64)listOf(v).size() : 0; }
   if (n == "push") { i64 v = A(0); if (isList(v)) { listOf(v).push_back(A(1)); return (i64)listOf(v).size(); } return 0; }
   if (n == "pop") { i64 v = A(0); if (isList(v) && !listOf(v).empty()) { i64 x = listOf(v).back(); listOf(v).pop_back(); return x; } return 0; }
+  if (n == "setting") {
+    std::string k = S(0);
+    for (auto& kv : g_set) if (kv.first == k) return kv.second;
+    return a.size() >= 2 ? A(1) : 0;
+  }
   if (n == "modvar") {
     std::string key = S(0);
     if (key.empty()) return 0;
@@ -449,6 +459,8 @@ i64 eval(Expr* e, Run& r) {
         case '>': return e->all ? x >= y : x > y;
         case '=': return x == y;
         case 'n': return x != y;
+        case 'a': return x & y;
+        case 'o': return x | y;
         default: return 0;
       }
     }
@@ -549,6 +561,22 @@ void saveVars() {
   g_mvDirty = false;
 }
 }  // namespace
+
+void rtmods_settings(const char* path) {
+  g_set.clear();
+  if (!path || !*path) return;
+  FILE* f = fopen(path, "r");
+  if (!f) return;
+  char line[1024];
+  while (fgets(line, sizeof line, f)) {
+    char* p = line; while (*p == ' ' || *p == '\t') p++;
+    if (!*p || *p == '#') continue;
+    char key[64] = ""; long long v = 0;
+    if (sscanf(p, "%63s %lld", key, &v) >= 1) g_set.push_back({key, (i64)v});
+  }
+  fclose(f);
+  rlog("rtmods: %zu mod setting(s) from %s", g_set.size(), path);
+}
 
 void rtmods_load(const char* path) {
   g_h.clear(); g_fn.clear(); g_vars.clear(); g_varnames.clear(); g_lists.clear(); g_mv.clear();

@@ -280,3 +280,16 @@ Modelled on ProCraft's plugin system: **trust by digest** (a plugin is listed in
 - **More hooks**: `on talk:` (talking to an NPC; global `talk` = char id), `on input:` (a pad button pressed; globals `input` = newly pressed bit mask, `input_all` = held mask; button index = SDL_CONTROLLER_BUTTON n), alongside `on mapchange:` (`map`, `map_old`), `on tick [every N]:`, `on recruit:` (`slot`, `char`).
 - **More builtins**: `btn()` (held buttons), `toast(text, ...)` (short Android message on the game screen), `modvar("name")` / `modvar("name", value)` (a number remembered across runs, kept in `<script>.vars`), `guest(rva)`, `peek8/16/32/64`, `poke8/16/32`, `len`, `push`, `pop`.
 - **Character stats**: `.hp`, `.hpmax`, `.rp`, `.rpmax` on an actor pointer (writable: `hp`, `rp`).
+
+#### Mod manifest (mod.json) and per-mod settings (0.10.27)
+
+A mod zip may carry a `mod.json`:
+
+```json
+{ "name": "Party 4", "version": "1.0", "author": "…", "description": "…",
+  "requires": ["mod-bahasa-indonesia"],
+  "settings": [ { "key": "gap", "label": "Tile distance", "type": "number", "def": 1, "min": 1, "max": 8, "step": 1 },
+                { "key": "autoteleport", "label": "Teleport after map change", "type": "bool", "def": 1 } ] }
+```
+
+The Mods page shows the manifest name, version, description and a warning when a required mod (`requires`, matched by mod folder id or name) is missing or switched off. **Mod settings** opens the switches/numbers; choices are stored as `modset.<mod>.<key>`. A runtime script reads them with `setting("key")` (or `setting("key", default)`). Script expressions also accept bitwise `&` and `|` and comparisons (`a & 8 != 0`).

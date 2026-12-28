@@ -45,6 +45,9 @@ final class Mods {
     static final String PLUGIN_SO_IN_ZIP = "plugin.so";
     static final String PLUGIN_MANIFEST = ".plugin";     // hidden copy of the manifest
     static final String PLUGIN_SO = ".plugin.so";        // hidden copy of the library
+    /** mod.json: display name, version, author, description, requires and settings of a mod (see README). */
+    static final String META_IN_ZIP = "mod.json";
+    static final String META_FILE = ".mod.json";
     static final int PLUGIN_API = 1;                     // must match RF4S_PLUGIN_API in runtime/rt_plugin_api.h
     private static final long MAX_TOTAL = 400L * 1024 * 1024;  // refuse zips that unpack to more than this
 
@@ -59,6 +62,12 @@ final class Mods {
         boolean plugin, pluginTrusted;
         String pluginId = "", pluginVersion = "", pluginDigest = "", pluginHooks = "", pluginPerms = "";
         int pluginApi;
+        // mod.json manifest
+        boolean meta;
+        String version = "", author = "", description = "";
+        List<String> requires = new ArrayList<>();
+        String requiresMissing = "";      // required mods that are missing or off
+        org.json.JSONArray settings;      // [{key,label,type:bool|number,def,min,max,step,...}]
     }
 
     private Mods() { }
@@ -143,6 +152,68 @@ final class Mods {
     }
 
     static void setEnabled(Context c, String id, boolean on) { new Settings(c).set("mod." + id, on ? "on" : "off"); }
+
+    /** Reads mod.json (META_FILE) of one mod: name, version, author, description, requires, settings. */
+    private static void readMeta(Context c, File d, Mod m) {
+        File f = new File(d, META_FILE);
+        if (!f.isFile()) return;
+        try {
+            org.json.JSONObject j = new org.json.JSONObject(readAll(f));
+            m.meta = true;
+            String mn = j.optString("name", "").trim();
+            if (!mn.isEmpty()) m.name = mn;
+            m.version = j.optString("version", "");
+            m.author = j.optString("author", "");
+            m.description = j.optString("description", "");
+            org.json.JSONArray rq = j.optJSONArray("requires");
+            if (rq != null) for (int i = 0; i < rq.length(); i++) { String s = rq.optString(i, "").trim(); if (!s.isEmpty()) m.requires.add(s); }
+            m.settings = j.optJSONArray("settings");
+        } catch (Exception e) { Log.w(TAG, "mod.json of " + m.id + " is not valid: " + e); }
+    }
+
+    /** Names of the required mods (from "requires") that are not installed, not enabled or missing. */
+    static String checkRequires(List<Mod> all, Mod m) {
+        if (m.requires.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        for (String rq : m.requires) {
+            boolean ok = false;
+            for (Mod o : all) if (rq.equalsIgnoreCase(o.id) || rq.equalsIgnoreCase(o.name)) { ok = o.enabled; break; }
+            if (!ok) { if (b.length() > 0) b.append(", "); b.append(rq); }
+        }
+        return b.toString();
+    }
+
+    /** Value of one mod setting as text: the player's choice (modset.<mod>.<key>) or the manifest default. */
+    static String settingValue(Settings st, Mod m, org.json.JSONObject s) {
+        String key = s.optString("key", "");
+        String def = s.optString("def", s.optString("type", "bool").equals("bool") ? "0" : "0");
+        String v = st.get("modset." + m.id + "." + key, def);
+        if (s.optString("type", "bool").equals("bool")) return (v.equals("1") || v.equals("on") || v.equals("true")) ? "1" : "0";
+        return v;
+    }
+
+    /**
+     * All settings of the enabled mods as the runtime's setting list (files/mod_settings.txt): one line
+     * "<key> <value>" per setting. A script reads them with setting("key").
+     */
+    static String settingsFile(Context c) {
+        File out = new File(c.getFilesDir(), "mod_settings.txt");
+        StringBuilder b = new StringBuilder();
+        Settings st = new Settings(c);
+        for (Mod m : list(c)) {
+            if (!m.enabled || m.settings == null) continue;
+            for (int i = 0; i < m.settings.length(); i++) {
+                org.json.JSONObject s = m.settings.optJSONObject(i);
+                if (s == null) continue;
+                String key = s.optString("key", "").replaceAll("\\s", "");
+                if (key.isEmpty()) continue;
+                b.append("# ").append(m.name).append('\n').append(key).append(' ').append(settingValue(st, m, s)).append('\n');
+            }
+        }
+        if (b.length() == 0) { out.delete(); return ""; }
+        writeText(out, b.toString());
+        return out.getAbsolutePath();
+    }
 
     /** The player allows this plugin: remembers the manifest+library SHA-256; a changed plugin needs approval again. */
     static void trustPlugin(Context c, String id, String digest) { new Settings(c).set("plugintrust." + id, digest); }
@@ -375,7 +446,8 @@ final class Mods {
                 if (n.isEmpty() || n.equals(".") || n.equals("..") || n.startsWith(".") || low.equals("thumbs.db") || low.equals("desktop.ini")) continue;
                 if (n.length() > 200 || n.indexOf('\0') >= 0) continue;
                 File out = new File(tmp, low.equals(CODE_IN_ZIP) ? CODE_FILE : low.equals(RT_IN_ZIP) ? RT_FILE
-                        : low.equals(PLUGIN_MANIFEST_IN_ZIP) ? PLUGIN_MANIFEST : low.equals(PLUGIN_SO_IN_ZIP) ? PLUGIN_SO : n);  // patches / rules / plugin stay out of Bundle/00_mods
+                        : low.equals(PLUGIN_MANIFEST_IN_ZIP) ? PLUGIN_MANIFEST : low.equals(PLUGIN_SO_IN_ZIP) ? PLUGIN_SO
+                        : low.equals(META_IN_ZIP) ? META_FILE : n);  // patches / rules / plugin stay out of Bundle/00_mods
                 try (OutputStream o = new FileOutputStream(out)) {
                     byte[] b = new byte[65536];
                     for (int k; (k = z.read(b)) > 0; ) { total += k; if (total > MAX_TOTAL) throw new IOException("the mod is too large"); o.write(b, 0, k); }

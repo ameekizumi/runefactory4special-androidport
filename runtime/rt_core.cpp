@@ -230,6 +230,7 @@ bool rt_start(Recomp& r, std::string& err) {
   rlog("imports %zu, not implemented %d", r.imports.size(), missing);
   self();
   if (!cfg.codeTrace.empty()) { trace_init(r); trace_begin(cfg.codeTrace.c_str()); }  // diagnostic code trace (Android)
+  if (!cfg.modSettings.empty()) rtmods_settings(cfg.modSettings.c_str());  // mod settings for the setting() builtin
   if (!cfg.rtMods.empty()) rtmods_load(cfg.rtMods.c_str());  // runtime mods: nothing is active without a mod file
   if (!cfg.plugins.empty()) rtplugin_load(cfg.plugins.c_str());  // trusted native plugins (the app checks digest/trust)
   for (size_t k = r.mods.size(); k-- > 1;) {

@@ -303,6 +303,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   cfg.codeTrace = opt(c, v, "codetrace");  // diagnostic: code-trace file path (empty = off)
   cfg.rtMods = opt(c, v, "rtmods");        // runtime mod rules file (empty = no runtime mod)
   cfg.plugins = opt(c, v, "plugins");      // trusted native plugin list file (empty = none)
+  cfg.modSettings = opt(c, v, "modsettings");  // mod settings ("<key> <value>" lines, for the setting() builtin)
   g_es = true;
   // the game folder may also be a SquashFS image (.sqsh); loose overlay files (the mod) stay on top of it
   {

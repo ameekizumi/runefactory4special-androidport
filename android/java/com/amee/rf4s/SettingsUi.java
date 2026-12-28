@@ -258,6 +258,7 @@ final class SettingsUi {
                 whatId += (whatId.isEmpty() ? "" : " · ") + m.patches + " patch kode";
             }
             if (whatEn.isEmpty()) { whatEn = "0 files"; whatId = "0 file"; }
+            if (m.version != null && !m.version.isEmpty()) { whatEn += " · v" + m.version; whatId += " · v" + m.version; }
             TextView sub = Ui.text(a, L.t(whatEn + " · priority " + (pos + 1) + (pos == 0 ? " (wins)" : ""),
                 whatId + " · urutan " + (pos + 1) + (pos == 0 ? " (tertinggi)" : "")), 13, Ui.DIM);
             sub.setPadding(0, Ui.dp(a, 3), 0, 0);
@@ -290,6 +291,12 @@ final class SettingsUi {
                     card.addView(Ui.rowButton(a, L.t("Trust this plugin", "Izinkan plugin ini"), false, v -> { Mods.trustPlugin(a, m.id, m.pluginDigest); refresh(); }));
                 }
             }
+            if (m.description != null && !m.description.isEmpty()) card.addView(Ui.note(a, m.description));
+            if (m.author != null && !m.author.isEmpty()) card.addView(Ui.note(a, L.t("by ", "oleh ") + m.author));
+            String missingReq = Mods.checkRequires(mods, m);
+            if (!missingReq.isEmpty()) card.addView(Ui.note(a, L.t("Needs: " + missingReq + " (missing or switched off)", "Butuh: " + missingReq + " (tidak ada atau nonaktif)")));
+            if (m.settings != null && m.settings.length() > 0)
+                card.addView(Ui.rowButton(a, L.t("Mod settings (" + m.settings.length() + ")", "Pengaturan mod (" + m.settings.length() + ")"), false, v -> modSettingsDialog(m)));
             col.addView(card);
         }
         col.addView(Ui.actionRow(a, L.t("Install mod from .zip", "Pasang mod dari .zip"),
@@ -335,6 +342,60 @@ final class SettingsUi {
         col.addView(Ui.note(a, L.t("Game version " + versionName(a) + " · Rune Factory 4 Special Android port",
             "Versi aplikasi " + versionName(a) + " · Port Android Rune Factory 4 Special")));
         return scroll(col);
+    }
+
+    /** The mod.json "settings" of one mod: switches and numbers, stored as modset.<mod>.<key> and read by scripts. */
+    private void modSettingsDialog(Mods.Mod m) {
+        LinearLayout content = Ui.column(a);
+        content.setPadding(0, Ui.dp(a, 6), 0, 0);
+        final Dialog[] holder = new Dialog[1];
+        final Settings st = new Settings(a);
+        for (int i = 0; i < m.settings.length(); i++) {
+            final org.json.JSONObject s = m.settings.optJSONObject(i);
+            if (s == null) continue;
+            final String key = s.optString("key", "").replaceAll("\\s", "");
+            if (key.isEmpty()) continue;
+            final String label = s.optString("label", key);
+            final String type = s.optString("type", "bool");
+            final String pref = "modset." + m.id + "." + key + ".";
+            if (type.equals("bool")) {
+                content.addView(Ui.toggleRow(a, label, s.optString("hint", ""), Mods.settingValue(st, m, s).equals("1"),
+                    (b, checked) -> st.set(pref, checked ? "1" : "0")).view);
+            } else if (type.equals("number")) {
+                final int min = s.optInt("min", 0), max = s.optInt("max", 1000), step = Math.max(1, s.optInt("step", 1));
+                LinearLayout row = Ui.card(a);
+                final TextView tv = Ui.medium(a, "", 15, Ui.TEXT);
+                final Runnable show = () -> tv.setText(label + "\n" + Mods.settingValue(st, m, s));
+                tv.setLineSpacing(0, 1.2f);
+                row.addView(tv);
+                LinearLayout br = new LinearLayout(a);
+                br.setOrientation(LinearLayout.HORIZONTAL);
+                final int[] deltas = {-step * 10, -step, step, step * 10};
+                final String[] txt = {"-10", "-", "+", "+10"};
+                for (int k = 0; k < deltas.length; k++) {
+                    final int d = deltas[k];
+                    Button b = Ui.rowButton(a, txt[k], false, null);
+                    b.setOnClickListener(v -> {
+                        int cur; try { cur = Integer.parseInt(Mods.settingValue(st, m, s)); } catch (Exception e) { cur = min; }
+                        int nv = Math.max(min, Math.min(max, cur + d));
+                        st.set(pref, "" + nv); show.run();
+                    });
+                    br.addView(b);
+                }
+                row.addView(br);
+                show.run();
+                content.addView(row);
+            } else {
+                content.addView(Ui.note(a, label + " (" + type + ") — " + Mods.settingValue(st, m, s)));
+            }
+        }
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Ui.dp(a, 14), 0, 0);
+        buttons.addView(Ui.rowButton(a, L.t("Done", "Selesai"), true, v -> { holder[0].dismiss(); refresh(); }));
+        Dialog d = Ui.sheet(a, m.name, content, buttons, true);
+        holder[0] = d;
+        d.show();
     }
 
     private static String shortDigest(String d) { return d == null ? "?" : (d.length() > 12 ? d.substring(0, 12) + "…" : d); }
