@@ -330,3 +330,9 @@ A plugin can run code right before a game instruction by listing hooks in `rf4s-
 The app checks the expected bytes (a mismatch skips that hook, so a hook for another game version never fires), registers it with the recompiler before translation and calls the plugin's `void rf4s_plugin_codehook(uint32_t id, Rf4sRegs* regs)` (id = the `id` from the manifest; `regs->r[0..15]` = rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8..r15). Register changes take effect for that instruction. The plugin must export `rf4s_plugin_codehook` (use `Rf4sRegs` from `runtime/rt_plugin_api.h`, API 2). `call()` (v2 host) plus a code hook is the full replacement for a C++ hot patch.
 
 Scripts got a tiny **event bus**: `emit(id, a, b)` runs every `on event:` handler; they read globals `ev` (id), `ev_a`, `ev_b`. Recursion is limited (4 levels).
+
+#### Developer test menus (＊) — setting (0.10.30)
+
+The script archive `rf3.mc` still contains the developers' own test menus: choice lists whose items start with `＊` (e.g. `＊Skip 1`, `＊Cheating Conversation`, `＊Invite`, the 34-choice test menu in banks 252/292). The official Steam update of **17 Dec 2021** removed the *exe-side* debug functions (the `debugMenuEnabled` config and friends), but the script data was never cleaned; with the modified party script some of those condition talks became reachable again.
+
+Settings → **Diagnostics (mod development)** → **Developer test menus (＊)** (default **off**): off hides them by replacing each of those `PROMPT_CHOICE` statements in the script image that the game already loaded (guest heap) with `RET` (0xFFFF); on leaves the data untouched. The patch works on the script bytes only: the app carries the offset tables of the script with this project's party patch and of the stock `rf3.mc`; for any other script version/most other script mods the bytes do not match and nothing is changed. On disk nothing changes; the setting takes effect on the next start.

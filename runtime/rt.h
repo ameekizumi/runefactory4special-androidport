@@ -18,6 +18,7 @@ struct Config {
   std::string plugins;            // when not empty: list of trusted native plugins (.so) to load (one per line)
   std::string modSettings;        // when not empty: "<key> <value>" lines with the mod settings (builtin setting())
   std::string textPatch;          // when not empty: per-ID text patch file (rf4s-text.txt of the enabled mods)
+  bool suppressDevMenu = false;   // hide the game's developer test menus ('*' choice lists) in the loaded script
   bool nintendoLayout = false;    // swap A/B and X/Y
   bool trace = false;
 };
@@ -103,6 +104,8 @@ void rtplugin_load(const char* indexPath);
 void rtplugin_preload(Recomp& r, const char* indexPath);  // before translate: manifest "rvas" hooks
 void rtplugin_codehook(Ctx* c, u32 i);
 void rtplugin_flags(u32* on);   // turns the registered code hooks on in the hookOn table
+// rt_devmenu.cpp: optional hiding of the game's developer test menus ('*' lists) in the script image
+void devmenu_tick();
 void rtplugin_tick();
 void rtplugin_event_recruit(int slot, int ch);
 // rt_trace.cpp: diagnostic sampling of the game machine code that runs (own file, lines start with '##')

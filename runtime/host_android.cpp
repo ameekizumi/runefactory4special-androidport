@@ -156,7 +156,7 @@ void host_tick_end() {
   if (wait > 0.001) { timespec sl; sl.tv_sec = (time_t)wait; sl.tv_nsec = (long)((wait - sl.tv_sec) * 1e9); nanosleep(&sl, nullptr); }
 }
 void host_frame(SDL_Window* w) {
-  comp_tick(g_frames); cheat_tick(); rtmods_tick(); rtplugin_tick(); textpatch_tick();
+  comp_tick(g_frames); cheat_tick(); rtmods_tick(); rtplugin_tick(); textpatch_tick(); devmenu_tick();
   if (g_fpsGenSeen != g_fpsGen.load()) {  // the player changed the FPS limit setting
     g_fpsGenSeen = g_fpsGen.load();
     int lim = g_fpsLimit.load();
@@ -305,6 +305,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   cfg.plugins = opt(c, v, "plugins");      // trusted native plugin list file (empty = none)
   cfg.modSettings = opt(c, v, "modsettings");  // mod settings ("<key> <value>" lines, for the setting() builtin)
   cfg.textPatch = opt(c, v, "textpatch");  // per-ID text patch file (mods' rf4s-text.txt)
+  cfg.suppressDevMenu = opt(c, v, "nodevmenu") == "1";  // hide the game's developer test menus (setting: debug menu)
   g_es = true;
   // the game folder may also be a SquashFS image (.sqsh); loose overlay files (the mod) stay on top of it
   {

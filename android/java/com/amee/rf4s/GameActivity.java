@@ -129,6 +129,7 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if (!modset.isEmpty()) a.add("modsettings=" + modset);
         String textpatch = Mods.textPatchFile(this);  // per-ID text patch (rf4s-text.txt), applied when the TEXT archive is in memory
         if (!textpatch.isEmpty()) a.add("textpatch=" + textpatch);
+        if (!"on".equals(set.get("debugmenu", "off"))) a.add("nodevmenu=1");  // default: hide the game's developer '＊' test menus
         if (new File(ext, "trace").exists()) a.add("trace=1");
         return a.toArray(new String[0]);
     }

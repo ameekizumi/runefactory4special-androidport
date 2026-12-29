@@ -337,6 +337,12 @@ final class SettingsUi {
             "on".equals(set.get("diag.codetrace", "off")),
             (b, checked) -> { set.set("diag.codetrace", checked ? "on" : "off"); host.onSetting("diag.codetrace"); });
         col.addView(trace.view);
+        Ui.ToggleRow devmenu = Ui.toggleRow(a, L.t("Developer test menus (＊)", "Menu tes pengembang (＊)"),
+            L.t("The game still contains the developers' own test menus (choice lists starting with ＊, e.g. ＊Skip / ＊Cheating Conversation / ＊Invite). Off (default) hides them by turning those menus in the loaded script into an empty return; on shows them as the data has them. Nothing on disk changes and another script version is left alone.",
+                "Game masih menyimpan menu tes pengembang (daftar pilihan berawalan ＊, mis. ＊Skip / ＊Cheating Conversation / ＊Invite). Mati (default) menyembunyikannya dengan mengubah menu itu di skrip yang sudah dimuat menjadi return kosong; nyala menampilkannya seperti data aslinya. Tidak ada yang berubah di disk dan skrip versi lain tidak disentuh."),
+            "on".equals(set.get("debugmenu", "off")),
+            (b, checked) -> { set.set("debugmenu", checked ? "on" : "off"); host.onSetting("debugmenu"); });
+        col.addView(devmenu.view);
         col.addView(Ui.note(a, L.t("Code trace writes code-trace.txt next to log.txt (it is included in Export log inside a clearly marked CODE TRACE section).",
             "Jejak kode menulis code-trace.txt di sebelah log.txt (ikut disertakan di Ekspor log dalam bagian CODE TRACE yang ditandai jelas).")));
         col.addView(Ui.note(a, L.t("Game version " + versionName(a) + " · Rune Factory 4 Special Android port",

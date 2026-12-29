@@ -173,7 +173,7 @@ void host_frame(SDL_Window* w) {
   }
   if (getenv("RT_COMP")) {  // second screen data: log it now and then
     extern std::atomic<bool> g_compOn; extern std::string comp_state(); extern void comp_tick(int);
-    g_compOn = true; extern std::atomic<bool> g_escape; if (remove("run/escape.txt") == 0) g_escape = true; comp_tick(g_frames); cheat_tick(); rtmods_tick(); rtplugin_tick(); textpatch_tick(); if (FILE* f = fopen("run/cheat.txt", "r")) { int a, b; while (fscanf(f, "%d %d", &a, &b) == 2) cheat_set(a, b); fclose(f); remove("run/cheat.txt"); }
+    g_compOn = true; extern std::atomic<bool> g_escape; if (remove("run/escape.txt") == 0) g_escape = true; comp_tick(g_frames); cheat_tick(); rtmods_tick(); rtplugin_tick(); textpatch_tick(); devmenu_tick(); if (FILE* f = fopen("run/cheat.txt", "r")) { int a, b; while (fscanf(f, "%d %d", &a, &b) == 2) cheat_set(a, b); fclose(f); remove("run/cheat.txt"); }
     if (FILE* f = fopen("run/call.txt", "r")) {  // "rva a b c" in hex: calls a function of the game, for tests
       unsigned long long v[5]; std::vector<std::array<u64, 5>> l;
       while (fscanf(f, "%llx %llx %llx %llx %llx", v, v + 1, v + 2, v + 3, v + 4) == 5) l.push_back({v[0], v[1], v[2], v[3], v[4]});
