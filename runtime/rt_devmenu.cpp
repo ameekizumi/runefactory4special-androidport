@@ -1,9 +1,10 @@
-// Optional suppression of the game's developer test menus (the choice lists whose items start with '*', e.g.
-// "*Skip 1", "*Cheating Conversation", "*Invite"): a leftover of the developers' debug menu inside the script
-// archive rf3.mc. The app can hide them (Settings: debug menu) by turning each such PROMPT_CHOICE statement in the
-// script that the game loaded into a RET (0xFFFF). Nothing is touched on disk: the patch is written into the
-// script image in the guest heap once, after the game has read it. When the script bytes differ (another game
-// version or another script mod) nothing matches and nothing is changed.
+// Optional suppression of the game's developer leftovers in the script archive rf3.mc:
+//  - the developers' test menus: choice lists whose items start with '*', turned into RET (0xFFFF);
+//  - the developer map-enter scenes of the two dev banks (252 / 292: "Debug Start after OP ends" and the forced
+//    SetPlayerMale 0): every entry point of those banks' type table is turned into RET.
+// Settings: developer test menus (default off -> arg nodevmenu=1). The patch is written into the script image that the
+// game already loaded into the guest heap (MYCF container), never on disk. When the script bytes differ (another game
+// version, another script mod) fewer than half of the expected opcodes match and nothing is changed.
 #include "rt.h"
 #include <cstdio>
 #include <cstring>
@@ -30,7 +31,12 @@ static const DevMenuOff PATCHED_SCRIPT[] = {
   {3568443,0xfff4},{3568571,0xfff4},{3568735,0xfff4},{3569071,0xfff4},{3569115,0xfff4},{3569147,0xfff4},{3569215,0xfff4},{3569283,0xfff4},
   {3569399,0xfff4},{3569543,0xfff4},{3569703,0xfff4},{3569895,0xfff4},{3556111,0xfff4},{3558205,0xfff4},{3561335,0xfff4},{3554225,0xfff4},
   {3554301,0xfff4},{3554875,0xfff4},{3555173,0xfff4},{3555565,0xfff4},{3555935,0xfff4},{3545919,0xfff4},{3551675,0xfff4},{3544299,0xfff4},
-  {3570035,0xfff4},{3570159,0xfff4},{3570875,0xfff5},{3570905,0xfff5},{3571165,0xfff4},{3574813,0xfff4},{3542925,0xfff4},
+  {3570035,0xfff4},{3570159,0xfff4},{3570875,0xfff5},{3570905,0xfff5},{3571165,0xfff4},{3574813,0xfff4},{3542925,0xfff4},{3376896,0xfffe},
+  {3376902,0xfffe},{3376908,0xfffe},{3376914,0xfffe},{3376920,0xfffe},{3376926,0xfffe},{3376932,0xfffe},{3376938,0xfffe},{3376944,0xfffe},
+  {3376950,0xffff},{3376952,0xfffe},{3376958,0xfffe},{3376964,0xfffe},{3376970,0xfffe},{3407958,0xfffe},{3407964,0xfffe},{3408688,0xfffe},
+  {3408642,0xfff1},{3404908,0x014f},{3544215,0xfffe},{3544221,0xfffe},{3544227,0xfffe},{3544233,0xfffe},{3544239,0xfffe},{3544245,0xfffe},
+  {3544251,0xfffe},{3544257,0xfffe},{3544263,0xfffe},{3544269,0xffff},{3544271,0xfffe},{3544277,0xfffe},{3544283,0xfffe},{3544289,0xfffe},
+  {3575235,0xfffe},{3572227,0x014f},
 };
 static const DevMenuOff ORIGINAL_SCRIPT[] = {
   {81029,0xfff4},{81523,0xfff4},{83415,0xfff4},{129988,0xfff4},{130450,0xfff4},{132286,0xfff4},{173737,0xfff4},{174131,0xfff4},
@@ -52,11 +58,15 @@ static const DevMenuOff ORIGINAL_SCRIPT[] = {
   {3547837,0xfff4},{3547965,0xfff4},{3548129,0xfff4},{3548465,0xfff4},{3548509,0xfff4},{3548541,0xfff4},{3548609,0xfff4},{3548677,0xfff4},
   {3548793,0xfff4},{3548937,0xfff4},{3549097,0xfff4},{3549289,0xfff4},{3535565,0xfff4},{3537659,0xfff4},{3540789,0xfff4},{3533679,0xfff4},
   {3533755,0xfff4},{3534329,0xfff4},{3534627,0xfff4},{3535019,0xfff4},{3535389,0xfff4},{3525373,0xfff4},{3531129,0xfff4},{3523753,0xfff4},
-  {3549429,0xfff4},{3549553,0xfff4},{3550269,0xfff5},{3550299,0xfff5},{3550559,0xfff4},{3554207,0xfff4},{3522379,0xfff4},
+  {3549429,0xfff4},{3549553,0xfff4},{3550269,0xfff5},{3550299,0xfff5},{3550559,0xfff4},{3554207,0xfff4},{3522379,0xfff4},{3356462,0xfffe},
+  {3356468,0xfffe},{3356474,0xfffe},{3356480,0xfffe},{3356486,0xfffe},{3356492,0xfffe},{3356498,0xfffe},{3356504,0xfffe},{3356510,0xfffe},
+  {3356516,0xffff},{3356518,0xfffe},{3356524,0xfffe},{3356530,0xfffe},{3356536,0xfffe},{3387464,0xfffe},{3387470,0xfffe},{3388194,0xfffe},
+  {3388148,0xfff1},{3384414,0x014f},{3523669,0xfffe},{3523675,0xfffe},{3523681,0xfffe},{3523687,0xfffe},{3523693,0xfffe},{3523699,0xfffe},
+  {3523705,0xfffe},{3523711,0xfffe},{3523717,0xfffe},{3523723,0xffff},{3523725,0xfffe},{3523731,0xfffe},{3523737,0xfffe},{3523743,0xfffe},
+  {3554629,0xfffe},{3551621,0x014f},
 };
 const unsigned PATCHED_N = sizeof PATCHED_SCRIPT / sizeof PATCHED_SCRIPT[0];
 const unsigned ORIGINAL_N = sizeof ORIGINAL_SCRIPT / sizeof ORIGINAL_SCRIPT[0];
-const unsigned char RET_LO = 0xFF, RET_HI = 0xFF;
 bool g_done = false;
 int g_tries = 0;
 
@@ -68,7 +78,7 @@ int tryTable(u64 base, const DevMenuOff* t, unsigned n) {
   int done = 0;
   for (unsigned i = 0; i < n; i++) {
     unsigned char* p = (unsigned char*)(base + t[i].off);
-    if (p[0] == (t[i].op & 0xff) && p[1] == (t[i].op >> 8)) { p[0] = RET_LO; p[1] = RET_HI; done++; }
+    if (p[0] == (t[i].op & 0xff) && p[1] == (t[i].op >> 8)) { p[0] = 0xFF; p[1] = 0xFF; done++; }
   }
   return done;
 }
@@ -76,7 +86,7 @@ int tryTable(u64 base, const DevMenuOff* t, unsigned n) {
 
 void devmenu_tick() {
   if (!cfg.suppressDevMenu || g_done) return;
-  if (++g_tries > 9000) { g_done = true; return; }   // gave up: no script archive was found on the heap
+  if (++g_tries > 9000) { g_done = true; return; }
   size_t used = gheapUsed();
   if (used < 65536) return;
   const u64 arena = 0x200000000ull;
@@ -86,10 +96,6 @@ void devmenu_tick() {
     if (h[0] != 'M' || h[1] != 'Y' || h[2] != 'C' || h[3] != 'F') continue;
     int n = tryTable(p, PATCHED_SCRIPT, PATCHED_N);
     if (!n) n = tryTable(p, ORIGINAL_SCRIPT, ORIGINAL_N);
-    if (n) {
-      rlog("devmenu: hidden %d developer menu(s) (script at %llx)", n, (unsigned long long)p);
-      g_done = true;
-      return;
-    }
+    if (n) { rlog("devmenu: hidden %d developer script point(s) (script at %llx)", n, (unsigned long long)p); g_done = true; return; }
   }
 }

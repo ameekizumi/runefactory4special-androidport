@@ -338,8 +338,8 @@ final class SettingsUi {
             (b, checked) -> { set.set("diag.codetrace", checked ? "on" : "off"); host.onSetting("diag.codetrace"); });
         col.addView(trace.view);
         Ui.ToggleRow devmenu = Ui.toggleRow(a, L.t("Developer test menus (＊)", "Menu tes pengembang (＊)"),
-            L.t("The game still contains the developers' own test menus (choice lists starting with ＊, e.g. ＊Skip / ＊Cheating Conversation / ＊Invite). Off (default) hides them by turning those menus in the loaded script into an empty return; on shows them as the data has them. Nothing on disk changes and another script version is left alone.",
-                "Game masih menyimpan menu tes pengembang (daftar pilihan berawalan ＊, mis. ＊Skip / ＊Cheating Conversation / ＊Invite). Mati (default) menyembunyikannya dengan mengubah menu itu di skrip yang sudah dimuat menjadi return kosong; nyala menampilkannya seperti data aslinya. Tidak ada yang berubah di disk dan skrip versi lain tidak disentuh."),
+            L.t("The game still contains the developers' own test scripts (choice lists starting with ＊, e.g. ＊Skip / ＊Cheating Conversation / ＊Invite, and the developer map-enter scenes ＊Debug Start …). Off (default) disables them in the script the game has loaded (each such menu and every entry of the two dev banks becomes an empty return — no ＊ dialog, no forced protagonist); on shows them as the data has them. Nothing on disk changes and another script version is left alone.",
+                "Game masih menyimpan skrip tes pengembang (daftar pilihan berawalan ＊, mis. ＊Skip / ＊Cheating Conversation / ＊Invite, dan scene masuk-map dev ＊Debug Start …). Mati (default) menonaktifkannya di skrip yang sudah dimuat (tiap menu itu dan setiap entry dua bank dev menjadi return kosong — tanpa dialog ＊ dan tanpa protagonist dipaksa); nyala menampilkannya seperti data aslinya. Tidak ada yang berubah di disk dan skrip versi lain tidak disentuh."),
             "on".equals(set.get("debugmenu", "off")),
             (b, checked) -> { set.set("debugmenu", checked ? "on" : "off"); host.onSetting("debugmenu"); });
         col.addView(devmenu.view);
