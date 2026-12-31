@@ -1,5 +1,8 @@
 name: Build APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [ main ]
@@ -81,3 +84,12 @@ jobs:
           name: runefactory4s-${{ env.VERSION }}
           path: dist/runefactory4s-*.apk
           if-no-files-found: error
+
+      - name: Publish the APK as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ env.VERSION }}
+        run: |
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --title "Rune Factory 4S Android port v$VERSION" --notes "APK built from commit ${{ github.sha }}"
+          gh release upload "v$VERSION" "dist/runefactory4s-$VERSION.apk" --clobber
