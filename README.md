@@ -278,7 +278,7 @@ Modelled on ProCraft's plugin system: **trust by digest** (a plugin is listed in
 - **Functions**: `func add(a, b): return a + b end` (parameters are plain variables). `return` works anywhere.
 - **Arrays**: `arr = [1, 2, 3]`, `arr[0]`, `arr[0] = 5`, `len(arr)`, `push(arr, v)`, `pop(arr)`, and `for x in arr:`.
 - **More hooks**: `on talk:` (talking to an NPC; global `talk` = char id), `on input:` (a pad button pressed; globals `input` = newly pressed bit mask, `input_all` = held mask; button index = SDL_CONTROLLER_BUTTON n), alongside `on mapchange:` (`map`, `map_old`), `on tick [every N]:`, `on recruit:` (`slot`, `char`).
-- **More builtins**: `btn()` (held buttons), `toast(text, ...)` (short Android message on the game screen), `modvar("name")` / `modvar("name", value)` (a number remembered across runs, kept in `<script>.vars`), `guest(rva)`, `peek8/16/32/64`, `poke8/16/32`, `len`, `push`, `pop`.
+- **More builtins**: `btn()` (held buttons), `toast(text, ...)` (short Android message on the game screen), `modvar("name")` / `modvar("name", value)` (a number remembered across runs in the mod's own save file `files/mod_saves/<mod>.sav`, see 0.10.32), `guest(rva)`, `peek8/16/32/64`, `poke8/16/32`, `len`, `push`, `pop`.
 - **Character stats**: `.hp`, `.hpmax`, `.rp`, `.rpmax` on an actor pointer (writable: `hp`, `rp`).
 
 #### Mod manifest (mod.json) and per-mod settings (0.10.27)
@@ -336,3 +336,19 @@ Scripts got a tiny **event bus**: `emit(id, a, b)` runs every `on event:` handle
 The script archive `rf3.mc` still contains the developers' own test menus: choice lists whose items start with `＊` (e.g. `＊Skip 1`, `＊Cheating Conversation`, `＊Invite`, the 34-choice test menu in banks 252/292). The official Steam update of **17 Dec 2021** removed the *exe-side* debug functions (the `debugMenuEnabled` config and friends), but the script data was never cleaned; with the modified party script some of those condition talks became reachable again.
 
 Settings → **Diagnostics (mod development)** → **Developer test menus (＊)** (default **off**): off hides them by replacing each of those `PROMPT_CHOICE` statements — plus every entry point of the two developer banks (252, 292: their map-enter scenes show `＊Debug Start after OP ends` and force `SetPlayerMale 0`) — in the script image that the game already loaded (guest heap) with `RET` (0xFFFF); on leaves the data untouched. The patch works on the script bytes only: the app carries the offset tables of the script with this project's party patch and of the stock `rf3.mc`; for any other script version/most other script mods the bytes do not match and nothing is changed. On disk nothing changes; the setting takes effect on the next start.
+
+
+#### Mod save data, script code hooks and fixes (0.10.32)
+
+- **Mod save data (separate from the game saves):** every enabled mod gets its own small save file in `files/mod_saves/<mod id>.sav` (`key value` lines). The runtime reads and writes the data of the enabled mods only (the mod's `#!mod <id>` line in the merged runtime file names its active mods); a mod that is switched off keeps its data on disk but nothing of it is loaded. `modvar("k")` / `modvar("k", v)` now read and write this per-mod save. Settings → **Mod save data** → **Export mod saves** / **Import mod saves** packs or restores every mod's file as `Download/rf4s-mod-saves-<date>.txt` (`@mod <id>` sections). Importing in game asks to restart so the new data is loaded.
+- **Script code hooks (generic bridge):** a runtime script can run before a game instruction:
+  ```
+  hook 0x1daf50 skip 0x1db06e:
+    ...statements...   # reg(i), setreg(i, v), skip(), call(rva, a0..a3), peek/poke64, farmidx(mid), farmactor(fidx)
+  end
+  ```
+  `#!mod`-aware script handlers all get the usual language and builtins; `skip()` jumps to the hook's skip address. Hooks are registered before translation (ids 60..89) and a hook for another game version simply never fires (the mod supplies the matching code patches).
+- **`on load:`** fires on the next game tick after the game opened a save slot (`rf4_sNN.sav`) for reading, so a mod can restore its own state after a load.
+- **Party 4 mod (updated zip in Download):** companions 3/4 are staged and restored by the mod's script over the code-hook bridge when the game's scene object (2 companion slots only) stages companions for festivals/scenes (loop bounds patched 2→4 at 0x1db072, 0x1dc724, 0x1dd473). The party roster of companions 3/4 is stored in the mod's save file (`pc3/pf3/pc4/pf4`), brought back after a game load, and monsters that are no longer in the party get their stale farm "party" bit cleared (no more party-member dialog for a barn monster).
+- **Restart in landscape fixed:** restarting the game no longer kills the freshly started game process (force close). `GameActivity.restartGame()` ends the `:game` process right after asking the launcher to restart, and `LauncherActivity` waits until the old `:game` process is gone before starting the new game.
+- **Performance:** decoded-pixel cache (48 MB LRU) for software-unpacked BC7/S3TC textures (they were decoded again on every scene load; Mali-G52 has no hardware BC7/S3TC), up to 5 threads for big decodes, larger SquashFS block cache (96 MB data / 2 MB metadata), and steadier auto frameskip (windows with a big one-off stall are ignored, 3 slow windows needed, longer waits before retrying 60 fps).

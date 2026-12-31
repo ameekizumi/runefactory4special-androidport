@@ -209,7 +209,18 @@ void reg_crt() {
   });
   // stdio; all of these go through the virtual file layer, so the game can read its files from a .sqsh image
   DEF("__acrt_iob_func", [](u32 i) { return i == 0 ? stdin : i == 1 ? stdout : stderr; });
-  DEF("fopen", [](const char* p, const char* m) -> FILE* { std::string h = hostPath(p); FILE* f = vfs_open(h, strchr(m, 'b') ? m : (std::string(m) + "b").c_str()); if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing"); return f; });
+  DEF("fopen", [](const char* p, const char* m) -> FILE* {
+    std::string h = hostPath(p);
+    // Opening a save slot for reading means the game is loading it: runtime mods get the 'on load' event next tick.
+    if (m && m[0] == 'r' && !strchr(m, '+')) {
+      size_t sl = h.find_last_of("/\\");
+      std::string base = sl == std::string::npos ? h : h.substr(sl + 1);
+      if (base.size() == 12 && base.compare(0, 5, "rf4_s") == 0 && base.compare(10, 4, ".sav") == 0 && base[5] >= '0' && base[5] <= '9' && base[6] >= '0' && base[6] <= '9') rtmods_event_load();
+    }
+    FILE* f = vfs_open(h, strchr(m, 'b') ? m : (std::string(m) + "b").c_str());
+    if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing");
+    return f;
+  });
   DEF("fclose", [](FILE* f) { return vfs_close(f); });
   DEF("fread", [](void* b, size_t s, size_t n, FILE* f) { return s ? vfs_read(b, s * n, f) / s : 0; });
   DEF("fwrite", [](const void* b, size_t s, size_t n, FILE* f) { return s ? vfs_write(b, s * n, f) / s : 0; });

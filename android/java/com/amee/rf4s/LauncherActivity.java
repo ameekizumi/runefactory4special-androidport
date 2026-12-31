@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import java.io.File;
 
@@ -19,6 +20,7 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     static final String EXTRA_RESTART = "restart";
     private Settings set;
     private SettingsUi ui;
+    private boolean restarting;
 
     @Override protected void onCreate(Bundle b) {
         CrashLog.install(this);
@@ -43,19 +45,40 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     }
     /** A short black screen, then the game starts again with the new settings (new process, so nothing of the old game is left). */
     private void restartIntoGame() {
+        if (restarting) return;
+        restarting = true;
         ui = null;
         try {
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xff000000));
         } catch (Throwable t) { Perf.log(this, "perf: restart screen: " + t); }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            if (isFinishing()) return;
-            try {
-                startActivity(new Intent(this, GameActivity.class));
-            } catch (Throwable t) {
-                Perf.log(this, "perf: restart startActivity: " + t);
+        // Wait until the old game process (:game) is really gone, so the new game starts in a fresh process.
+        // Starting it while the old one is still being torn down left two SDL games in one process (crash).
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final long deadline = SystemClock.uptimeMillis() + 2500;
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing()) return;
+                if (gameProcessAlive() && SystemClock.uptimeMillis() < deadline) { h.postDelayed(this, 60); return; }
+                try {
+                    startActivity(new Intent(LauncherActivity.this, GameActivity.class));
+                } catch (Throwable t) {
+                    Perf.log(LauncherActivity.this, "perf: restart startActivity: " + t);
+                }
+                finish();
             }
-            finish();
-        }, 200);
+        }, 250);
+    }
+    /** true while a process named <package>:game of this app is still running. */
+    private boolean gameProcessAlive() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am == null) return false;
+            String name = getPackageName() + ":game";
+            for (android.app.ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses()) {
+                if (name.equals(p.processName)) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
     }
     private void applyOrientation() {
         setRequestedOrientation(set != null && set.portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -74,6 +97,7 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (Saves.handleResult(this, req, res, d, () -> { if (ui != null) ui.refresh(); })) return;
+        if (ModSaves.handleResult(this, req, res, d, () -> { if (ui != null) ui.refresh(); })) return;
         if (SettingsBackup.handleResult(this, req, res, d, () -> {
             set.load();
             rebuildUi();
@@ -165,4 +189,6 @@ public final class LauncherActivity extends Activity implements SettingsUi.Host 
     @Override public void onPickModZip() { ModInstall.pick(this); }
     @Override public void onExportSettings() { SettingsBackup.exportNow(this); }
     @Override public void onImportSettings() { SettingsBackup.pickImport(this); }
+    @Override public void onExportModSaves() { ModSaves.exportNow(this); }
+    @Override public void onImportModSaves() { ModSaves.pickImport(this); }
 }

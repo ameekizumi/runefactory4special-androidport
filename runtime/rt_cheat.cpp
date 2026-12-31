@@ -72,6 +72,7 @@ static void update() {
   on[H_REC_ADD] = on[H_REC_FULL] = on[H_REC_HOST] = on[H_REC_NPC] = true;  // diagnostics for the party mod (log only)
   for (int i = 0; i < H_COUNT; i++) cheat_flags()[i] = on[i];
   rtplugin_flags(cheat_flags());   // plugin code hooks are always on
+  rtmods_flags(cheat_flags());     // runtime mod script code hooks (rf4s-runtime.txt "hook" lines)
 }
 // Gains only: losses stay as they are. most = what a "max" cheat gives in one go; the game limits the total itself
 static int gain(int n, int maxId, int id, int most) {
@@ -83,6 +84,7 @@ void cheat_hook(Ctx* c, u32 i) {
   enum { AX, CXR, DX, BX, SP, BP, SI, DI };
   c->skip = 0;
   if (i >= 100) { rtplugin_codehook(c, i - 100); return; }   // plugin code hooks (rtplugin_preload)
+  if (i >= 60 && i < 90) { rtmods_codehook(c, i - 60); return; }  // runtime mod script code hooks (rtmods_preload)
   if (title()) return;
   u64* r = c->gpr;
   switch (i) {

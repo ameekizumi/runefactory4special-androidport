@@ -7,10 +7,13 @@
 #include <cmath>
 #include <cstring>
 #include <dlfcn.h>
+#include <limits>
 #include <map>
+#include <mutex>
 #include <regex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #define BCDEC_IMPLEMENTATION
 #include "../third_party/bcdec/bcdec.h"
@@ -75,13 +78,62 @@ static bool hasExt(const char* e) {
 static void texImage(U t, I lv, I f, I w, I h, U fm, U ty, const void* d) {
   ((void(GLAPI_*)(U, I, I, I, I, I, U, U, const void*))SDL_GL_GetProcAddress("glTexImage2D"))(t, lv, f, w, h, 0, fm, ty, d);
 }
+// Decoded-pixel cache for software unpacked BC7/S3TC textures: the game loads the same textures again on every
+// scene / map reload and each BC7 decode costs milliseconds of CPU (Mali-G52 has no BC7/S3TC).
+namespace {
+struct TexCacheEntry { U f = 0; int w = 0, h = 0; std::vector<u8> px; uint64_t used = 0; };
+std::unordered_map<uint64_t, TexCacheEntry> g_texCache;
+std::mutex g_texCacheM;
+uint64_t g_texCacheBytes = 0, g_texTick = 0;
+const uint64_t TEX_CACHE_MAX = 48ull << 20;  // 48 MB of decoded RGBA pixels
+uint64_t texKey(U f, int w, int h, size_t n, const void* d) {
+  uint64_t a = 1469598103934665603ull, b = 0x9e3779b97f4a7c15ull;
+  auto mix = [&](uint64_t v) { a ^= v; a *= 1099511628211ull; b = (b ^ (v + 0x9e3779b97f4a7c15ull)) * 0xbf58476d1ce4e5b9ull; };
+  mix(f); mix((uint64_t)(uint32_t)w << 32 | (uint32_t)h); mix(n);
+  const u8* p = (const u8*)d;
+  size_t i = 0; for (; i + 8 <= n; i += 8) { uint64_t v; memcpy(&v, p + i, 8); a ^= v; a *= 1099511628211ull; b = (b + v + 0x9e3779b97f4a7c15ull) * 0xbf58476d1ce4e5b9ull; }
+  for (; i < n; i++) { a ^= p[i]; a *= 1099511628211ull; }
+  return a ^ (b + 0x9e3779b97f4a7c15ull + (a << 6) + (a >> 2));
+}
+void texCachePut(uint64_t k, U f, int w, int h, std::vector<u8>&& px) {
+  std::lock_guard<std::mutex> l(g_texCacheM);
+  g_texTick++;
+  size_t sz = px.size();
+  if (sz == 0 || sz > (16ull << 20)) return;
+  auto it = g_texCache.find(k);
+  if (it != g_texCache.end()) { g_texCacheBytes -= it->second.px.size(); g_texCache.erase(it); }
+  while (g_texCacheBytes + sz > TEX_CACHE_MAX && !g_texCache.empty()) {
+    auto old = g_texCache.begin();
+    for (auto x = g_texCache.begin(); x != g_texCache.end(); ++x) if (x->second.used < old->second.used) old = x;
+    g_texCacheBytes -= old->second.px.size(); g_texCache.erase(old);
+  }
+  TexCacheEntry e; e.f = f; e.w = w; e.h = h; e.px = std::move(px); e.used = g_texTick;
+  g_texCacheBytes += e.px.size();
+  g_texCache.emplace(k, std::move(e));
+}
+}  // namespace
 static void GLAPI_ esCompressedTexImage2D(U t, I lv, U f, I w, I h, I b, I n, const void* d) {
   GLP(void, "glCompressedTexImage2D", (U, I, U, I, I, I, I, const void*));
   bool bc7 = f == 0x8E8C || f == 0x8E8D, s3 = f >= 0x83F0 && f <= 0x83F3;
   static const bool hwB = hasExt("GL_EXT_texture_compression_bptc") && !getenv("RT_SOFTBC"), hwS = hasExt("GL_EXT_texture_compression_s3tc") && !getenv("RT_SOFTBC");
   if ((!bc7 && !s3) || (bc7 && hwB) || (s3 && hwS)) { p(t, lv, f, w, h, b, n, d); return; }
   if (!d) { texImage(t, lv, 0x8058, w, h, 0x1908, 0x1401, nullptr); return; }
-  static int count = 0; if (count++ % 100 == 0) rlog("unpacking texture %d in software: format %x, %dx%d", count, f, w, h);
+  static int count = 0, hits = 0; if (count++ % 100 == 0) rlog("unpacking texture %d in software: format %x, %dx%d (cache hits %d)", count, f, w, h, hits);
+  uint64_t key = texKey(f, w, h, (size_t)n, d);
+  {
+    std::lock_guard<std::mutex> l(g_texCacheM);
+    auto it = g_texCache.find(key);
+    if (it != g_texCache.end() && it->second.f == f && it->second.w == w && it->second.h == h &&
+        (size_t)w * h * 4 == it->second.px.size()) {
+      it->second.used = ++g_texTick;
+      hits++;
+      static auto ps = (void(GLAPI_*)(U, I))SDL_GL_GetProcAddress("glPixelStorei"); static auto gi = (void(GLAPI_*)(U, I*))SDL_GL_GetProcAddress("glGetIntegerv");
+      I al = 4, rl = 0; gi(0x0CF5, &al); gi(0x0CF2, &rl); ps(0x0CF5, 4); ps(0x0CF2, 0);
+      texImage(t, lv, 0x8058, w, h, 0x1908, 0x1401, it->second.px.data());
+      ps(0x0CF5, al); ps(0x0CF2, rl);
+      return;
+    }
+  }
   int bw = (w + 3) / 4, bh = (h + 3) / 4, bs = f == 0x83F0 || f == 0x83F1 ? 8 : 16;
   std::vector<u8> px((size_t)bw * bh * 64);
   std::atomic<int> row{0};
@@ -93,14 +145,18 @@ static void GLAPI_ esCompressedTexImage2D(U t, I lv, U f, I w, I h, I b, I n, co
       }
   };
   std::vector<std::thread> th;
-  if (bw * bh > 4096) for (int i = 0; i < 3; i++) th.emplace_back(work);
+  unsigned cores = std::thread::hardware_concurrency();
+  int nt = cores > 1 ? std::min((int)cores - 1, 5) : 0;
+  if (bw * bh > 4096) for (int i = 0; i < nt; i++) th.emplace_back(work);
   work();
   for (auto& x : th) x.join();
   if (w != bw * 4) for (int y = 1; y < h; y++) memmove(&px[(size_t)y * w * 4], &px[(size_t)y * bw * 16], w * 4);
+  px.resize((size_t)w * h * 4);
   static auto ps = (void(GLAPI_*)(U, I))SDL_GL_GetProcAddress("glPixelStorei"); static auto gi = (void(GLAPI_*)(U, I*))SDL_GL_GetProcAddress("glGetIntegerv");
   I al = 4, rl = 0; gi(0x0CF5, &al); gi(0x0CF2, &rl); ps(0x0CF5, 4); ps(0x0CF2, 0);
   texImage(t, lv, 0x8058, w, h, 0x1908, 0x1401, px.data());
   ps(0x0CF5, al); ps(0x0CF2, rl);
+  texCachePut(key, f, w, h, std::move(px));
 }
 // 16-bit pixels to RGBA8. ES has no 1_5_5_5_REV (used by most monsters and some heads), and one path for all keeps them alike.
 static u8 x5(u32 v) { v &= 31; return (u8)(v << 3 | v >> 2); }

@@ -17,6 +17,8 @@ struct Config {
   std::string rtMods;             // when not empty: runtime-mod rules file (rf4s-runtime.txt of the enabled mods)
   std::string plugins;            // when not empty: list of trusted native plugins (.so) to load (one per line)
   std::string modSettings;        // when not empty: "<key> <value>" lines with the mod settings (builtin setting())
+  std::string modSaves;           // when not empty: folder holding one save data file per mod (files/mod_saves)
+  // runtime mod script code hooks (registered before translate by rtmods_preload)
   std::string textPatch;          // when not empty: per-ID text patch file (rf4s-text.txt of the enabled mods)
   bool suppressDevMenu = false;   // hide the game's developer test menus ('*' choice lists) in the loaded script
   bool nintendoLayout = false;    // swap A/B and X/Y
@@ -91,6 +93,11 @@ int recomp_patches(Recomp& r, const std::string& path);
 void rtmods_load(const char* path);
 void rtmods_tick();
 void rtmods_event_recruit(int slot, int ch);
+void rtmods_event_load();
+void rtmods_modsaves(const char* dir);
+void rtmods_preload(Recomp& r, const char* path);  // before translate: script "hook" lines become code hooks
+void rtmods_flags(u32* on);
+void rtmods_codehook(Ctx* c, u32 i);
 void rtmods_settings(const char* path);
 int rtmods_setting(const char* key, int def);  // value of a mod.json setting (for plugins)
 // rt_text.cpp: per-ID text patch of loaded TEXT archives

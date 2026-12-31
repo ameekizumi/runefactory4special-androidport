@@ -44,6 +44,10 @@ final class SettingsUi {
         void onExportSettings();
         /** pick an app settings file and restore it */
         void onImportSettings();
+        /** save the mods' own save data (mod_saves/*.sav) into a text file in Download */
+        void onExportModSaves();
+        /** pick a mod save file and restore it (only enabled mods' data is read by the game) */
+        void onImportModSaves();
     }
 
     private static final int PAGE_MAIN = 0, PAGE_CHEATS = 1;
@@ -304,6 +308,19 @@ final class SettingsUi {
             v -> chooseModZip()));
         col.addView(Ui.note(a, L.t("A mod is laid over the game files without changing them and is on as soon as it is installed. When two mods carry the same file, the one higher in this list wins: use ▲ and ▼ to move a mod up or down. In game the changes wait for a restart: the card above the list offers Restart game (keep changes) or Cancel changes.",
             "Mod dipasang di atas file game tanpa mengubahnya dan langsung aktif setelah dipasang. Jika dua mod punya file yang sama, mod yang lebih atas di daftar ini yang dipakai: pakai ▲ dan ▼ untuk menggeser mod. Di dalam game perubahannya menunggu restart: kartu di atas daftar menawarkan Mulai ulang game (simpan perubahan) atau Batalkan perubahan.")));
+
+        // mod save data (separate from the game's own saves)
+        col.addView(Ui.sectionLabel(a, L.t("Mod save data", "Save data mod")));
+        col.addView(Ui.actionRow(a, L.t("Export mod saves", "Ekspor save mod"),
+            L.t("The data that active mods keep for themselves (party mod roster, ...) into Download/rf4s-mod-saves-<date>.txt",
+                "Data milik mod yang aktif (daftar rekan mod party, ...) ke Download/rf4s-mod-saves-<tanggal>.txt"),
+            v -> host.onExportModSaves()));
+        col.addView(Ui.actionRow(a, L.t("Import mod saves", "Impor save mod"),
+            L.t("Restore the data of installed mods from a mod save file; only mods that are on load their data when the game starts",
+                "Pulihkan data mod terpasang dari file save mod; hanya mod yang aktif memuat datanya saat game mulai"),
+            v -> host.onImportModSaves()));
+        col.addView(Ui.note(a, L.t("Mod save data lives in its own files (mod_saves/<mod>.sav), separate from the game save slots. A mod's data is loaded only while that mod is enabled; switching the mod off keeps its data on disk.",
+            "Save data mod disimpan di file sendiri (mod_saves/<mod>.sav), terpisah dari slot save game. Data sebuah mod hanya dimuat saat mod itu aktif; mematikan mod tidak menghapus datanya.")));
 
         // cheats
         col.addView(Ui.sectionLabel(a, L.t("Cheats", "Cheat")));

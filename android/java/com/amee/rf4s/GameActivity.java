@@ -123,6 +123,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         if ("on".equals(set.get("diag.codetrace", "off"))) a.add("codetrace=" + new File(ext, "code-trace.txt"));  // diagnostic (see rt_trace.cpp)
         String rt = Mods.runtimeFile(this);  // runtime mods: rules from enabled mods (rf4s-runtime.txt); "" = none
         if (!rt.isEmpty()) a.add("rtmods=" + rt);
+        ModSaves.dir(this);  // per-mod save data folder; the runtime reads/writes only enabled mods' files in it
+        a.add("modsaves=" + ModSaves.dir(this).getAbsolutePath());
         String plugins = Mods.pluginsFile(this);  // trusted native plugins (.so) enabled in the mods list; "" = none
         if (!plugins.isEmpty()) a.add("plugins=" + plugins);
         String modset = Mods.settingsFile(this);  // mod settings (mod.json "settings"), read by scripts with setting("key")
@@ -493,6 +495,10 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override protected void onActivityResult(int req, int res, Intent d) {
         super.onActivityResult(req, res, d);
         if (Saves.handleResult(this, req, res, d, null, this::restartGame)) return;
+        if (ModSaves.handleResult(this, req, res, d, () -> Ui.dialog(this, L.t("Restart the game?", "Mulai ulang game?"),
+            L.t("Mod save data imported. Restart now to load it?", "Save data mod diimpor. Mulai ulang sekarang untuk memuatnya?"),
+            L.t("Restart now", "Mulai ulang"), this::restartGame,
+            L.t("Later", "Nanti"), null))) return;
         if (SettingsBackup.handleResult(this, req, res, d, () -> {
             Ui.dialog(this, L.t("Restart the game?", "Mulai ulang game?"),
                 L.t("App settings imported. Restart now so all of them apply?", "Setelan aplikasi diimpor. Mulai ulang sekarang supaya semuanya berlaku?"),
@@ -656,6 +662,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
     @Override public void onPickModZip() { ModInstall.pick(this); }
     @Override public void onExportSettings() { SettingsBackup.exportNow(this); }
     @Override public void onImportSettings() { SettingsBackup.pickImport(this); }
+    @Override public void onExportModSaves() { ModSaves.exportNow(this); }
+    @Override public void onImportModSaves() { ModSaves.pickImport(this); }
 
     private void openFullSettings() {
         if (settingsOverlay != null || pad == null) return;
@@ -693,7 +701,15 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         } catch (Throwable t) {
             Perf.log(this, "perf: restart failed: " + t);
         }
-        finish();  // onDestroy ends this game process so the next start is fresh
+        // The next game must run in a fresh :game process. End this one now, right after the launcher (main
+        // process) was asked to restart: killing in onDestroy raced with the new GameActivity in landscape and
+        // took the freshly started game down with it (force close).
+        finish();
+        try {
+            ui.removeCallbacksAndMessages(null);
+            KeepAliveService.stop(this);
+        } catch (Throwable ignored) { }
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     // ---- Android Back opens the menu

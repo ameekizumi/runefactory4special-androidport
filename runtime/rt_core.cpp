@@ -232,6 +232,7 @@ bool rt_start(Recomp& r, std::string& err) {
   if (!cfg.codeTrace.empty()) { trace_init(r); trace_begin(cfg.codeTrace.c_str()); }  // diagnostic code trace (Android)
   if (!cfg.modSettings.empty()) rtmods_settings(cfg.modSettings.c_str());  // mod settings for the setting() builtin
   if (!cfg.textPatch.empty()) textpatch_load(cfg.textPatch.c_str());  // per-ID text patch (applied when the archive is in memory)
+  if (!cfg.modSaves.empty()) rtmods_modsaves(cfg.modSaves.c_str());  // per-mod save data folder (only enabled mods are read)
   if (!cfg.rtMods.empty()) rtmods_load(cfg.rtMods.c_str());  // runtime mods: nothing is active without a mod file
   if (!cfg.plugins.empty()) rtplugin_load(cfg.plugins.c_str());  // trusted native plugins (the app checks digest/trust)
   for (size_t k = r.mods.size(); k-- > 1;) {

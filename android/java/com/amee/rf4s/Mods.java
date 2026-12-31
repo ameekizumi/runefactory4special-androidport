@@ -334,7 +334,7 @@ final class Mods {
             if (!f.isFile()) continue;
             String t = readAll(f);
             if (t.trim().isEmpty()) continue;
-            b.append("# ").append(m.name).append('\n').append(t);
+            b.append("# ").append(m.name).append('\n').append("#!mod ").append(m.id).append('\n').append(t);
             if (t.charAt(t.length() - 1) != '\n') b.append('\n');
         }
         if (b.length() == 0) { out.delete(); return ""; }

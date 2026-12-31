@@ -61,7 +61,7 @@ std::atomic<int> g_fpsCap{60};          // the frame rate the frameskip shows ri
 std::atomic<bool> g_skipRender{false};  // next game tick runs its logic but draws nothing and does not present (frameskip)
 static std::atomic<int> g_fpsLimit{0};  // the player's setting: 0 = auto, else 15/30/45/60
 static std::atomic<int> g_fpsGen{1};    // bumped by nativeSetFpsLimit; host_frame applies the new setting on its next tick
-static int g_fpsGenSeen = 0, g_autoBad = 0, g_autoWait = 0, g_autoTest = 0, g_autoEvery = 2;
+static int g_fpsGenSeen = 0, g_autoBad = 0, g_autoWait = 0, g_autoTest = 0, g_autoEvery = 4;
 extern void audio_perf_take(long* n, double* avg_ms, double* max_ms);
 static long rssKb() {
   FILE* f = fopen("/proc/self/status", "r");
@@ -128,16 +128,21 @@ static void autoFpsSet(int cap, const char* why) {
   int old = g_fpsCap.exchange(cap);
   if (old != cap) rlog("perf: auto frameskip picture %d -> %d fps (%s)", old, cap, why);
 }
-static void autoFpsWindow(double avgMs, double p95Ms) {
+static void autoFpsWindow(double avgMs, double p95Ms, double maxMs) {
   if (g_fpsLimit.load() != 0) return;  // fixed frame rate chosen: nothing to decide
-  bool slow = avgMs > 18.3 || p95Ms > 24.0;  // the 16.7 ms tick budget is being missed
+  // A window containing a big one-off stall (scene load, texture decode, card read) says nothing about the steady
+  // frame rate: skip the decision instead of switching the picture rate because of it.
+  bool stall = maxMs > 300.0;
+  bool slow = avgMs > 18.6 || p95Ms > 26.0;  // the 16.7 ms tick budget is being missed again and again
   if (g_fpsCap.load() >= 60) {
-    if (g_autoTest) {  // this window ran at 60 fps as a test
+    if (g_autoTest) {  // windows at 60 fps as a test: need one clean window to judge
+      if (stall) return;
       g_autoTest = 0; g_autoBad = 0;
-      if (slow) { autoFpsSet(30, "60 fps test failed"); g_autoWait = g_autoEvery; g_autoEvery = std::min(g_autoEvery + 2, 12); }
+      if (slow) { autoFpsSet(30, "60 fps test failed"); g_autoWait = g_autoEvery; g_autoEvery = std::min(g_autoEvery * 2, 24); }
       else rlog("perf: auto frameskip 60 fps is fine again");
-    } else if (slow) {
-      if (++g_autoBad >= 2) { g_autoBad = 0; autoFpsSet(30, "ticks slower than 60/s"); g_autoWait = 2; g_autoEvery = 2; }
+    } else if (stall) return;
+    else if (slow) {
+      if (++g_autoBad >= 3) { g_autoBad = 0; autoFpsSet(30, "ticks slower than 60/s"); g_autoWait = 4; }
     } else g_autoBad = 0;
   } else if (g_autoWait > 0) g_autoWait--;
   else { g_autoTest = 1; autoFpsSet(60, "testing 60 fps"); }
@@ -160,7 +165,7 @@ void host_frame(SDL_Window* w) {
   if (g_fpsGenSeen != g_fpsGen.load()) {  // the player changed the FPS limit setting
     g_fpsGenSeen = g_fpsGen.load();
     int lim = g_fpsLimit.load();
-    g_autoBad = 0; g_autoWait = 0; g_autoTest = 0; g_autoEvery = 2;
+    g_autoBad = 0; g_autoWait = 0; g_autoTest = 0; g_autoEvery = 4;
     g_fpsCap = (lim == 15 || lim == 30 || lim == 45) ? lim : 60;
     g_skipRender = false;
   }
@@ -216,7 +221,7 @@ void host_frame(SDL_Window* w) {
     double fpsShown = span > 0 ? presented / span : 0;
     rlog("perf: frame %d fps=%.1f avg=%.2fms p50=%.2f p95=%.2f p99=%.2f max=%.2f jank=%.1f%% rss=%ldMB audio=%.2fms(max %.2fms, n=%ld)%s",
          g_frames, fpsShown, avg, p50, p95, p99, mx, cnt ? 100.0 * jank / cnt : 0, rssKb() >> 10, aavg, amax, an, extra);
-    autoFpsWindow(avg, p95);
+    autoFpsWindow(avg, p95, mx);
     logged = t; msi = 0; jank = 0; presented = 0;
   }
   if (t - last >= 1) { last = t; n = 0; }
@@ -304,6 +309,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   cfg.rtMods = opt(c, v, "rtmods");        // runtime mod rules file (empty = no runtime mod)
   cfg.plugins = opt(c, v, "plugins");      // trusted native plugin list file (empty = none)
   cfg.modSettings = opt(c, v, "modsettings");  // mod settings ("<key> <value>" lines, for the setting() builtin)
+  cfg.modSaves = opt(c, v, "modsaves");    // folder with one save data file per mod (files/mod_saves)
   cfg.textPatch = opt(c, v, "textpatch");  // per-ID text patch file (mods' rf4s-text.txt)
   cfg.suppressDevMenu = opt(c, v, "nodevmenu") == "1";  // hide the game's developer test menus (setting: debug menu)
   g_es = true;
@@ -324,6 +330,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
     std::string pi = opt(c, v, "plugins");
     if (!pi.empty()) rtplugin_preload(g_rec, pi.c_str());
   }
+  rtmods_preload(g_rec, cfg.rtMods.c_str());  // runtime mod script code hooks must be known before the translation
   g_rec.translate();
   rlog("translated %zu instructions in %.1f s", g_rec.st.insns, now() - t);
   galloc(16);

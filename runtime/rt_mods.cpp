@@ -49,10 +49,10 @@ void wr16(u64 a, i64 v) { if (greadable(a)) *(u16*)a = (u16)v; }
 void wr8(u64 a, i64 v) { if (greadable(a)) *(u8*)a = (u8)v; }
 
 // ---------- tokens
-enum Tk { T_END, T_NL, T_NUM, T_ID, T_STR, T_OP };
+enum Tk { T_END, T_NL, T_NUM, T_ID, T_STR, T_OP, T_MOD };
 struct Tok { Tk t = T_END; i64 n = 0; std::string s; };
 struct Parser {
-  std::vector<Tok> tk; size_t p = 0; bool err = false;
+  std::vector<Tok> tk; size_t p = 0; bool err = false; std::string mod;  // current #!mod name
   Tok& cur() { return tk[p < tk.size() ? p : tk.size() - 1]; }
   void adv() { if (p + 1 < tk.size()) p++; }
   bool isOp(const char* o) { return cur().t == T_OP && cur().s == o; }
@@ -74,15 +74,22 @@ struct Stmt {
   Expr* target = nullptr; Expr* value = nullptr; Expr* ret = nullptr;
   std::vector<Stmt*> body, els; std::vector<Expr*> list; int var = -1;
 };
-struct Handler { int kind = 0; int every = 1; std::vector<Stmt*> body; };   // kind: 0 tick 1 mapchange 2 recruit 3 talk 4 input 5 event
-struct Func { std::string name; std::vector<int> params; std::vector<Stmt*> body; };
+struct Handler { int kind = 0; int every = 1; u32 hookRva = 0; std::string mod; std::vector<Stmt*> body; };   // kind: 0 tick 1 mapchange 2 recruit 3 talk 4 input 5 event 6 load 7 code hook
+struct ScriptHook { u32 rva = 0, skip = 0; };
+struct Func { std::string name; std::string mod; std::vector<int> params; std::vector<Stmt*> body; };
 
 std::vector<Handler> g_h;
 std::vector<Func> g_fn;
 std::vector<i64> g_vars;
 std::vector<std::string> g_varnames;
 std::vector<std::vector<i64>> g_lists;
-std::string g_varsPath;
+std::string g_savesDir;                 // folder with one save file per mod (files/mod_saves)
+std::string g_curMod;                   // mod that owns the running handler
+std::vector<std::string> g_activeMods;  // mod ids seen in the runtime file (#!mod lines)
+bool g_loadPending = false;             // a save slot file was opened for reading: fire 'on load' on the next tick
+std::vector<ScriptHook> g_hooks;        // code hooks from the script's "hook <rva> [skip <rva>]" lines (registered before translate)
+Ctx* g_hookCtx = nullptr;               // registers of the running code hook
+bool g_hookSkip = false;                // script called skip(): jump to the hook's skip address
 std::vector<std::pair<std::string, i64>> g_mv;
 std::vector<std::pair<std::string, i64>> g_set;   // mod settings ("<key> <value>" from mod.json settings)
 bool g_mvDirty = false;
@@ -117,6 +124,12 @@ bool lex(const char* src, std::vector<Tok>& out, std::string& err) {
     char c = *s;
     if (c == ' ' || c == '\t' || c == '\r') { s++; continue; }
     if (c == '\n') { out.push_back({T_NL, 0, ""}); s++; continue; }
+    if (c == '#' && (s == src || s[-1] == '\n') && !strncmp(s, "#!mod ", 6)) {
+      s += 6; const char* b = s; while (*s && *s != '\n' && *s != ' ' && *s != '\r') s++;
+      if (s > b) out.push_back({T_MOD, 0, std::string(b, (size_t)(s - b))});
+      while (*s && *s != '\n') s++;
+      continue;
+    }
     if (c == '#') { while (*s && *s != '\n') s++; continue; }
     if (c >= '0' && c <= '9') { char* e = nullptr; long long v = strtoll(s, &e, 0); out.push_back({T_NUM, (i64)v, ""}); s = e; continue; }
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') {
@@ -250,6 +263,7 @@ std::vector<Stmt*> parseBlock(Parser& P, const char* stop1, const char* stop2) {
   for (;;) {
     P.skipNL();
     if (P.cur().t == T_END) break;
+    if (P.cur().t == T_MOD) { P.mod = P.cur().s; P.adv(); continue; }
     if (P.cur().t == T_ID && ((stop1 && P.cur().s == stop1) || (stop2 && P.cur().s == stop2))) break;
     if (P.isId("on")) {
       P.adv();
@@ -262,7 +276,9 @@ std::vector<Stmt*> parseBlock(Parser& P, const char* stop1, const char* stop2) {
       else if (hook == "talk") h.kind = 3;
       else if (hook == "input") h.kind = 4;
       else if (hook == "event") h.kind = 5;
+      else if (hook == "load") h.kind = 6;
       else { P.err = true; break; }
+      h.mod = P.mod;
       if (!P.eatOp(":")) { P.err = true; break; }
       h.body = parseBlock(P, "end", nullptr);
       if (!P.isId("end")) { P.err = true; break; }
@@ -273,7 +289,7 @@ std::vector<Stmt*> parseBlock(Parser& P, const char* stop1, const char* stop2) {
     if (P.isId("func")) {
       P.adv();
       if (P.cur().t != T_ID) { P.err = true; break; }
-      Func fn; fn.name = P.cur().s; P.adv();
+      Func fn; fn.name = P.cur().s; fn.mod = P.mod; P.adv();
       if (!P.eatOp("(")) { P.err = true; break; }
       if (!P.isOp(")")) for (;;) { if (P.cur().t != T_ID) { P.err = true; break; } fn.params.push_back(varOf(P.cur().s)); P.adv(); if (P.eatOp(",")) continue; break; }
       if (!P.eatOp(")")) { P.err = true; break; }
@@ -282,6 +298,18 @@ std::vector<Stmt*> parseBlock(Parser& P, const char* stop1, const char* stop2) {
       if (!P.isId("end")) { P.err = true; break; }
       P.adv();
       g_fn.push_back(fn);
+      continue;
+    }
+    if (P.isId("hook")) {
+      P.adv();
+      if (P.cur().t != T_NUM) { P.err = true; break; }
+      Handler h; h.kind = 7; h.hookRva = (u32)P.cur().n; h.mod = P.mod; P.adv();
+      if (P.isId("skip")) { P.adv(); if (P.cur().t != T_NUM) { P.err = true; break; } P.adv(); }
+      if (!P.eatOp(":")) { P.err = true; break; }
+      h.body = parseBlock(P, "end", nullptr);
+      if (!P.isId("end")) { P.err = true; break; }
+      P.adv();
+      g_h.push_back(h);
       continue;
     }
     if (P.isId("if")) { P.adv(); out.push_back(parseIf(P)); continue; }
@@ -354,6 +382,10 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
   if (n == "peek16") return rd16((u64)A(0));
   if (n == "peek8") return rd8((u64)A(0));
   if (n == "peek64") return rd64((u64)A(0));
+  if (n == "poke64") { u64 a = (u64)A(0); if (greadable(a)) *(i64*)a = A(1); return 0; }
+  if (n == "reg") { int i = (int)A(0); return g_hookCtx && i >= 0 && i < 16 ? (i64)g_hookCtx->gpr[i] : 0; }
+  if (n == "setreg") { int i = (int)A(0); if (g_hookCtx && i >= 0 && i < 16) g_hookCtx->gpr[i] = (u64)A(1); return 0; }
+  if (n == "skip") { g_hookSkip = true; return 0; }
   if (n == "poke32") { wr32((u64)A(0), A(1)); return 0; }
   if (n == "poke16") { wr16((u64)A(0), A(1)); return 0; }
   if (n == "poke8") { wr8((u64)A(0), A(1)); return 0; }
@@ -377,9 +409,41 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
     if (r2.aborted) r.aborted = true;
     return 0;
   }
+  if (n == "call") {
+    u64 rva = (u64)A(0);
+    int nargs = (int)a.size() - 1; if (nargs < 0) nargs = 0; if (nargs > 4) nargs = 4;
+    u64 av[4] = {0, 0, 0, 0};
+    for (int i = 0; i < nargs; i++) av[i] = (u64)A((size_t)i + 1);
+    u64 va = Recomp::BASE + rva;
+    switch (nargs) {
+      case 0: return (i64)guest_call(va);
+      case 1: return (i64)guest_call(va, {av[0]});
+      case 2: return (i64)guest_call(va, {av[0], av[1]});
+      case 3: return (i64)guest_call(va, {av[0], av[1], av[2]});
+      default: return (i64)guest_call(va, {av[0], av[1], av[2], av[3]});
+    }
+  }
+  if (n == "farmidx") {  // farm (barn) slot of a monster species id (first match), or 200 when none
+    int mid = (int)A(0);
+    for (int i = 0; i < 200; i++) if ((int)rd8(Recomp::BASE + 0xe98fc3u + (u64)i * 36) == mid) return i;
+    return 200;
+  }
+  if (n == "farmactor") {  // field actor pointer of the monster in barn slot fidx, or 0
+    int fidx = (int)A(0); if (fidx < 0 || fidx > 199) return 0;
+    i64 mg = rd64(Recomp::BASE + 0xe9abe0u);
+    if (!mg || !greadable((u64)mg)) return 0;
+    for (int i = 0; i < 11; i++) {
+      i64 w = rd64((u64)mg + 0x100 + 8 * (u64)i);
+      if (!w || !greadable((u64)w)) continue;
+      if ((int)rd8((u64)w + 0x15) == fidx) { i64 a = rd64((u64)w); return a && greadable((u64)a) ? a : 0; }
+    }
+    return 0;
+  }
   if (n == "modvar") {
     std::string key = S(0);
     if (key.empty()) return 0;
+    std::string ns = g_curMod.empty() ? std::string("_") : g_curMod;
+    key = ns + ":" + key;
     if (a.size() >= 2) {
       i64 v = A(1);
       bool found = false;
@@ -564,13 +628,31 @@ void execBlock(const std::vector<Stmt*>& b, Run& r) {
 }
 
 void runHandlers(int kind) {
-  for (auto& h : g_h) if (h.kind == kind) { Run r; execBlock(h.body, r); }
+  std::string prev = g_curMod;
+  for (auto& h : g_h) if (h.kind == kind) { g_curMod = h.mod; Run r; execBlock(h.body, r); }
+  g_curMod = prev;
 }
 
+bool isActiveMod(const std::string& id) { for (auto& m : g_activeMods) if (m == id) return true; return false; }
+
+// Mod save data: one file per active mod, "<key> <value>" lines. Only mods that are enabled (present in the runtime
+// file with a #!mod line) are ever read or written, so a disabled mod keeps its data on disk untouched.
 void saveVars() {
-  if (!g_mvDirty || g_varsPath.empty()) return;
-  FILE* f = fopen(g_varsPath.c_str(), "w");
-  if (f) { for (auto& kv : g_mv) fprintf(f, "%s %lld\n", kv.first.c_str(), (long long)kv.second); fclose(f); }
+  if (!g_mvDirty || g_savesDir.empty()) return;
+  for (auto& mod : g_activeMods) {
+    std::string prefix = mod + ":";
+    bool any = false;
+    for (auto& kv : g_mv) if (kv.first.rfind(prefix, 0) == 0) { any = true; break; }
+    std::string path = g_savesDir + "/" + mod + ".sav";
+    if (!any) { remove(path.c_str()); continue; }
+    std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "w");
+    if (!f) continue;
+    for (auto& kv : g_mv) if (kv.first.rfind(prefix, 0) == 0)
+      fprintf(f, "%s %lld\n", kv.first.c_str() + prefix.size(), (long long)kv.second);
+    fclose(f);
+    rename(tmp.c_str(), path.c_str());
+  }
   g_mvDirty = false;
 }
 }  // namespace
@@ -591,38 +673,96 @@ void rtmods_settings(const char* path) {
   rlog("rtmods: %zu mod setting(s) from %s", g_set.size(), path);
 }
 
-void rtmods_load(const char* path) {
-  g_h.clear(); g_fn.clear(); g_vars.clear(); g_varnames.clear(); g_lists.clear(); g_mv.clear();
-  g_loaded = false; g_errlog = 0; g_mvDirty = false; g_varsPath.clear();
+void rtmods_modsaves(const char* dir) {
+  g_savesDir = dir ? dir : "";
+  if (!g_savesDir.empty()) rlog("rtmods: mod save folder %s", g_savesDir.c_str());
+}
+
+// Before the translation: reads the "hook <rva> [skip <rva>]:" lines of the runtime mod file and registers them as
+// code hooks (ids 60..89). A script handler with the same "hook" line body then runs before that instruction with
+// reg()/setreg()/skip() to read and change the game's registers.
+void rtmods_preload(Recomp& r, const char* path) {
+  g_hooks.clear();
   if (!path || !*path) return;
-  g_varsPath = std::string(path) + ".vars";
+  FILE* f = fopen(path, "r");
+  if (!f) return;
+  char line[1024];
+  while (fgets(line, sizeof line, f)) {
+    char* p = line; while (*p == ' ' || *p == '\t') p++;
+    if (strncmp(p, "hook", 4) || (p[4] != ' ' && p[4] != '\t')) continue;
+    p += 4; while (*p == ' ' || *p == '\t') p++;
+    char* e = nullptr;
+    long long rva = strtoll(p, &e, 0);
+    if (e == p) continue;
+    p = e; long long skip = 0;
+    char* sk = strstr(p, "skip");
+    if (sk) { p = sk + 4; skip = strtoll(p, &e, 0); if (e == p) skip = 0; }
+    if (rva <= 0 || g_hooks.size() >= 30) continue;
+    size_t k = g_hooks.size();
+    g_hooks.push_back({(u32)rva, (u32)skip});
+    r.hooks.push_back({(u32)rva, (u32)skip, (u32)(60 + k)});
+  }
+  fclose(f);
+  if (!g_hooks.empty()) rlog("rtmods: %zu script code hook(s) registered before translation", g_hooks.size());
+}
+
+void rtmods_flags(u32* on) {
+  for (size_t i = 0; i < g_hooks.size() && 60 + i < 90; i++) on[60 + i] = 1;
+}
+
+void rtmods_codehook(Ctx* c, u32 k) {
+  if (!g_loaded || k >= g_hooks.size()) return;
+  u32 rva = g_hooks[k].rva;
+  Ctx* prevCtx = g_hookCtx; bool prevSkip = g_hookSkip;
+  g_hookCtx = c; g_hookSkip = false;
+  std::string prev = g_curMod;
+  for (auto& h : g_h) if (h.kind == 7 && h.hookRva == rva) { g_curMod = h.mod; Run r; execBlock(h.body, r); }
+  g_curMod = prev;
+  if (g_hookSkip) c->skip = 1;
+  g_hookCtx = prevCtx; g_hookSkip = prevSkip;
+}
+
+void rtmods_load(const char* path) {
+  g_h.clear(); g_fn.clear(); g_vars.clear(); g_varnames.clear(); g_lists.clear(); g_mv.clear(); g_activeMods.clear();
+  g_loaded = false; g_errlog = 0; g_mvDirty = false; g_curMod.clear(); g_loadPending = false;
+  if (!path || !*path) return;
   FILE* f = fopen(path, "r");
   if (!f) { rlog("rtmods: cannot open %s", path); return; }
   std::string src; char chunk[4096];
   for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) src.append(chunk, n);
   fclose(f);
-  // saved modvar values
-  if (FILE* v = fopen(g_varsPath.c_str(), "r")) {
-    char k[128]; long long x;
-    while (fscanf(v, "%127s %lld", k, &x) == 2) g_mv.push_back({k, (i64)x});
-    fclose(v);
-  }
   Parser P; std::string err;
   if (!lex(src.c_str(), P.tk, err)) { rlog("rtmods: %s", err.c_str()); return; }
   std::vector<Stmt*> init = parseBlock(P, nullptr, nullptr);
   if (P.err) { rlog("rtmods: script error near token '%s' (skipped)", (P.cur().t == T_ID || P.cur().t == T_OP) ? P.cur().s.c_str() : "?"); g_h.clear(); g_fn.clear(); return; }
   g_loaded = true; g_frames = 0; g_have_map = false; g_lastTalk = 0; g_lastBtn = 0;
+  // active mods: every mod named after a #!mod line of the runtime file (only enabled mods are merged into it)
+  for (auto& tk : P.tk) if (tk.t == T_MOD && !isActiveMod(tk.s)) g_activeMods.push_back(tk.s);
+  // load the save data of the enabled mods only
+  if (!g_savesDir.empty()) {
+    size_t loaded = 0;
+    for (auto& mod : g_activeMods) {
+      std::string sp = g_savesDir + "/" + mod + ".sav";
+      FILE* v = fopen(sp.c_str(), "r");
+      if (!v) continue;
+      char k[128]; long long x;
+      while (fscanf(v, "%127s %lld", k, &x) == 2) { g_mv.push_back({mod + ":" + k, (i64)x}); loaded++; }
+      fclose(v);
+    }
+    rlog("rtmods: %zu saved value(s) loaded for %zu active mod(s)", loaded, g_activeMods.size());
+  }
   // bind event globals so scripts can name them even when empty
   varOf("map"); varOf("map_old"); varOf("slot"); varOf("char"); varOf("talk"); varOf("input"); varOf("input_all");
   varOf("ev"); varOf("ev_a"); varOf("ev_b");
   rlog("rtmods: %zu handler(s), %zu func(s), %zu variable(s) from %s", g_h.size(), g_fn.size(), g_varnames.size(), path);
-  { Run r; execBlock(init, r); }   // top level statements run once at start (an init block)
+  { Run r; g_curMod.clear(); execBlock(init, r); }   // top level statements run once at start (an init block)
 }
 
 void rtmods_tick() {
   if (!g_loaded) return;
   u64 p = actorAt(0);
   if (!p) return;
+  if (g_loadPending) { g_loadPending = false; runHandlers(6); }  // save file was opened for reading: restored world
   g_frames++;
   u32 map = rd16(p + 0x54);
   if (!g_have_map || map != g_lastMap) {
@@ -632,8 +772,9 @@ void rtmods_tick() {
   }
   for (auto& h : g_h) if (h.kind == 0) {
     int every = h.every < 1 ? 1 : h.every;
-    if (g_frames % (unsigned)every == 0) { Run r; execBlock(h.body, r); }
+    if (g_frames % (unsigned)every == 0) { g_curMod = h.mod; Run r; execBlock(h.body, r); }
   }
+  g_curMod.clear();
   // on talk: g_currentInteractionNpc pointer changes (talk starts / ends)
   u64 talk = rd64(Recomp::BASE + INTERACTION_NPC);
   if (talk != g_lastTalk) {
@@ -665,3 +806,5 @@ void rtmods_event_recruit(int slot, int ch) {
   g_vars[(size_t)varOf("slot")] = slot; g_vars[(size_t)varOf("char")] = ch;
   runHandlers(2);
 }
+
+void rtmods_event_load() { g_loadPending = true; }
