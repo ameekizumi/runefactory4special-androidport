@@ -133,6 +133,7 @@ void esResetRenderTarget();
 void esPresentScaled(int drawableW, int drawableH);
 int esEffectiveScale();          // render scale in percent (the player's setting)
 bool esOnDefaultFramebuffer();   // the game draws to the screen (its own framebuffers must keep drawing on frameskip ticks)
+void esTrimTextureCache();       // drops the decoded texture cache while the app is in the background
 }
 // Shown frame rate (host_android.cpp): the player's setting Auto/15/30/45/60 fps, frameskip keeps the game speed normal
 extern std::atomic<int> g_fpsCap;      // the frame rate the frameskip shows right now (15/30/45/60)

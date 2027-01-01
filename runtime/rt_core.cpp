@@ -49,7 +49,15 @@ void* galloc(size_t n, size_t align) {
   int c = clsOf(n ? n : 1, sz);
   std::lock_guard<std::mutex> l(g_heap);
   if (!g_cur) { g_cur = (u8*)host_reserve(ARENA, ARENA_SIZE); g_end = g_cur + ARENA_SIZE; }
-  if (!g_free[c].empty()) { void* p = g_free[c].back(); g_free[c].pop_back(); ((Hdr*)p)[-1].size = n; return p; }
+  // Reuse the smallest free block of this class or the next larger ones: the game allocates and frees many
+  // short-lived objects of slightly different sizes and exact-class reuse let the arena grow to 1.2 GB and more
+  // (Android then reclaims/swaps pages, which makes long sessions slow).
+  for (int c2 = c; c2 < 200; c2++) {
+    if (g_free[c2].empty()) continue;
+    void* p = g_free[c2].back(); g_free[c2].pop_back();
+    Hdr* h = ((Hdr*)p) - 1; h->size = n; h->cls = (u32)c2; h->magic = 0x6EA9;
+    return p;
+  }
   if (g_cur + sz + 16 > g_end) fatal("guest heap exhausted (%zu bytes requested)", n);
   Hdr* h = (Hdr*)g_cur;
   h->size = n; h->cls = c; h->magic = 0x6EA9;

@@ -281,7 +281,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeSetFpsLi
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_GameActivity_nativeEffectiveScale(JNIEnv*, jclass) { return esEffectiveScale(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeAppState(JNIEnv*, jclass, jint s) { g_appState = s; }
-extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeOnBackground(JNIEnv*, jclass) { sqfs::trim(); }
+extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_GameActivity_nativeOnBackground(JNIEnv*, jclass) { sqfs::trim(); esTrimTextureCache(); }
 extern "C" JNIEXPORT void JNICALL Java_com_amee_rf4s_Cheats_nativeSet(JNIEnv*, jclass, jint id, jint v) { cheat_set(id, v); }
 extern "C" JNIEXPORT jint JNICALL Java_com_amee_rf4s_Cheats_nativeGet(JNIEnv*, jclass, jint id) { return cheat_get(id); }
 // second screen

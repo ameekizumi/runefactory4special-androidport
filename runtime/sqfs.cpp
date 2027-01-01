@@ -55,8 +55,8 @@ const uint32_t INVALID_FRAG = 0xffffffffu;
 const uint32_t UNCOMPRESSED_BIT = 1u << 24;  // data and fragment size fields
 const uint16_t META_UNCOMPRESSED = 0x8000;   // metadata block header
 const size_t META_MAX = 8192;                // decompressed size of one metadata block
-const size_t META_CACHE_MAX = 256;           // metadata blocks kept (about 2 MB)
-const size_t DATA_CACHE_MAX = 768;           // blocks kept: data and fragments (96 MB at 128K blocks)
+const size_t META_CACHE_MAX = 192;           // metadata blocks kept (about 1.5 MB)
+const size_t DATA_CACHE_MAX = 512;           // blocks kept: data and fragments (64 MB at 128K blocks)
 const uint64_t MAX_READ_SPAN = 8u << 20;     // the most stored data one system read may span (8 MB: the card is fastest on long reads)
 const uint32_t FRAG_PER_BLOCK = 512;         // 8192 / 16 fragment entries per metadata block
 

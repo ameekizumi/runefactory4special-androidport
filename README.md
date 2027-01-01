@@ -412,3 +412,19 @@ Settings → **Diagnostics (mod development)** → **Developer test menus (＊)*
 - Repaired save + overlay for the reported save: `Download/rf4s-saves-fixed-20270101-1720.zip` (native party Silpel +
   Tara; Kuroku and Onobi restored to normal barn flags) and `Download/rf4s-mod-saves-fixed-20270101-1720.txt`
   (overlay: companion 3 = Kuroku 97/farm 0, companion 4 = Onobi 153/farm 7).
+
+
+#### Cutscene companion visibility + long-session memory (0.10.38)
+
+- Party 4 mod (script 0.10.42 in `Mod Party 4 RF4S.zip`): companion 3/4 visibility now mirrors the native
+  companions (slots 0/1): when the game hides the native two for a cutscene / bathhouse / story event / festival
+  (`hidden flag 4` or opacity 0 at `actor+0x244`), the extra companions are hidden the same way, and when the
+  native companions are shown again the extras are shown too (opacity 1.0, hidden bit cleared). Previously the
+  script forced them visible all the time, so they stayed on screen during cutscenes.
+- Guest heap allocator: when the exact size class has no free block it now reuses the next larger free class
+  instead of growing the arena; long sessions were pushing the guest heap from 730 MB to 1.26 GB, causing
+  Android page reclaim/swap and the slowdown seen after ~40 minutes.
+- Smaller warm caches: decoded texture cache 32 MB (dropped when the app goes to background) and SquashFS block
+  cache 512 data blocks (64 MB) / 192 metadata blocks.
+- Reminder: the diagnostic "Game code trace" (250 Hz thread sampling) should stay off for normal play; it costs CPU
+  and jitter over a long session.

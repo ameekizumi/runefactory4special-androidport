@@ -85,7 +85,7 @@ struct TexCacheEntry { U f = 0; int w = 0, h = 0; std::vector<u8> px; uint64_t u
 std::unordered_map<uint64_t, TexCacheEntry> g_texCache;
 std::mutex g_texCacheM;
 uint64_t g_texCacheBytes = 0, g_texTick = 0;
-const uint64_t TEX_CACHE_MAX = 48ull << 20;  // 48 MB of decoded RGBA pixels
+const uint64_t TEX_CACHE_MAX = 32ull << 20;  // 32 MB of decoded RGBA pixels
 uint64_t texKey(U f, int w, int h, size_t n, const void* d) {
   uint64_t a = 1469598103934665603ull, b = 0x9e3779b97f4a7c15ull;
   auto mix = [&](uint64_t v) { a ^= v; a *= 1099511628211ull; b = (b ^ (v + 0x9e3779b97f4a7c15ull)) * 0xbf58476d1ce4e5b9ull; };
@@ -112,6 +112,7 @@ void texCachePut(uint64_t k, U f, int w, int h, std::vector<u8>&& px) {
   g_texCache.emplace(k, std::move(e));
 }
 }  // namespace
+void esTrimTextureCache() { std::lock_guard<std::mutex> l(g_texCacheM); g_texCache.clear(); g_texCacheBytes = 0; rlog("texture cache dropped (%llu MB)", (unsigned long long)(TEX_CACHE_MAX >> 20)); }
 static void GLAPI_ esCompressedTexImage2D(U t, I lv, U f, I w, I h, I b, I n, const void* d) {
   GLP(void, "glCompressedTexImage2D", (U, I, U, I, I, I, I, const void*));
   bool bc7 = f == 0x8E8C || f == 0x8E8D, s3 = f >= 0x83F0 && f <= 0x83F3;
