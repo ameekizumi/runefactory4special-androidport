@@ -69,7 +69,7 @@ final class ModSaves {
                 String id = f.getName().substring(0, f.getName().length() - 4);
                 w.write("\n@mod " + id + "\n");
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
-                    for (String l; (l = r.readLine()) != null; ) if (!l.trim().isEmpty()) w.write(l + "\n");
+                    for (String l; (l = r.readLine()) != null; ) { String s = l.trim(); if (!s.isEmpty() && !s.startsWith("#")) w.write(s + "\n"); }
                 }
             }
         } catch (Exception e) {
@@ -127,7 +127,7 @@ final class ModSaves {
             File dir = dir(a);
             for (String[] sec : sections) {
                 File tmp = new File(dir, sec[0] + ".sav.tmp");
-                try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8")) { w.write(sec[1]); }
+                try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8")) { w.write("#!mod " + sec[0] + "\n"); w.write(sec[1]); }
                 File to = new File(dir, sec[0] + ".sav");
                 if (!tmp.renameTo(to)) { tmp.delete(); throw new IOException("cannot write " + to.getName()); }
                 mods++;

@@ -215,7 +215,10 @@ void reg_crt() {
     if (m && m[0] == 'r' && !strchr(m, '+')) {
       size_t sl = h.find_last_of("/\\");
       std::string base = sl == std::string::npos ? h : h.substr(sl + 1);
-      if (base.size() == 12 && base.compare(0, 5, "rf4_s") == 0 && base.compare(10, 4, ".sav") == 0 && base[5] >= '0' && base[5] <= '9' && base[6] >= '0' && base[6] <= '9') rtmods_event_load();
+      for (auto& c : base) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+      // "rf4_s01.sav" .. "rf4_s20.sav" (rf4_sys.sav carries the slot list, not a save being loaded)
+      if (base.size() == 11 && base.compare(0, 5, "rf4_s") == 0 && base.compare(7, 4, ".sav") == 0 &&
+          base[5] >= '0' && base[5] <= '9' && base[6] >= '0' && base[6] <= '9') rtmods_event_load();
     }
     FILE* f = vfs_open(h, strchr(m, 'b') ? m : (std::string(m) + "b").c_str());
     if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing");

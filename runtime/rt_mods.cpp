@@ -439,7 +439,7 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
     }
     return 0;
   }
-  if (n == "modvar") {
+  if (n == "modvar" || n == "modsave") {  // mod save data: the app keeps one file per mod (mod_saves/<mod>.sav)
     std::string key = S(0);
     if (key.empty()) return 0;
     std::string ns = g_curMod.empty() ? std::string("_") : g_curMod;
@@ -648,6 +648,7 @@ void saveVars() {
     std::string tmp = path + ".tmp";
     FILE* f = fopen(tmp.c_str(), "w");
     if (!f) continue;
+    fprintf(f, "#!mod %s\n", mod.c_str());  // owner: only this mod's script may load these values
     for (auto& kv : g_mv) if (kv.first.rfind(prefix, 0) == 0)
       fprintf(f, "%s %lld\n", kv.first.c_str() + prefix.size(), (long long)kv.second);
     fclose(f);
@@ -745,9 +746,23 @@ void rtmods_load(const char* path) {
       std::string sp = g_savesDir + "/" + mod + ".sav";
       FILE* v = fopen(sp.c_str(), "r");
       if (!v) continue;
-      char k[128]; long long x;
-      while (fscanf(v, "%127s %lld", k, &x) == 2) { g_mv.push_back({mod + ":" + k, (i64)x}); loaded++; }
+      bool mine = true;
+      char line[512];
+      while (fgets(line, sizeof line, v)) {
+        char* q = line; while (*q == ' ' || *q == '\t') q++;
+        if (*q == '#') {
+          // header written by the mod save system: #!mod <owner>. A file owned by another mod is never loaded.
+          if (!strncmp(q, "#!mod ", 6)) {
+            std::string owner = q + 6; while (!owner.empty() && (owner.back() == '\n' || owner.back() == '\r' || owner.back() == ' ')) owner.pop_back();
+            if (!owner.empty() && owner != mod) { mine = false; rlog("rtmods: %s belongs to mod %s, not %s (skipped)", sp.c_str(), owner.c_str(), mod.c_str()); break; }
+          }
+          continue;
+        }
+        char k[128]; long long x;
+        if (sscanf(q, "%127s %lld", k, &x) == 2) { g_mv.push_back({mod + ":" + k, (i64)x}); loaded++; }
+      }
       fclose(v);
+      if (!mine) continue;
     }
     rlog("rtmods: %zu saved value(s) loaded for %zu active mod(s)", loaded, g_activeMods.size());
   }
@@ -762,7 +777,7 @@ void rtmods_tick() {
   if (!g_loaded) return;
   u64 p = actorAt(0);
   if (!p) return;
-  if (g_loadPending) { g_loadPending = false; runHandlers(6); }  // save file was opened for reading: restored world
+  if (g_loadPending) { g_loadPending = false; rlog("rtmods: save slot opened -> on load"); runHandlers(6); }  // save file was opened for reading: restored world
   g_frames++;
   u32 map = rd16(p + 0x54);
   if (!g_have_map || map != g_lastMap) {
