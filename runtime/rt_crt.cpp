@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <mutex>
 #include <thread>
 #ifdef _WIN32
@@ -211,15 +212,19 @@ void reg_crt() {
   DEF("__acrt_iob_func", [](u32 i) { return i == 0 ? stdin : i == 1 ? stdout : stderr; });
   DEF("fopen", [](const char* p, const char* m) -> FILE* {
     std::string h = hostPath(p);
-    // Opening a save slot for reading means the game is loading it: runtime mods get the 'on load' event next tick.
-    if (m && m[0] == 'r' && !strchr(m, '+')) {
-      size_t sl = h.find_last_of("/\\");
-      std::string base = sl == std::string::npos ? h : h.substr(sl + 1);
-      for (auto& c : base) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
-      // "rf4_s01.sav" .. "rf4_s20.sav" (rf4_sys.sav carries the slot list, not a save being loaded)
-      if (base.size() == 11 && base.compare(0, 5, "rf4_s") == 0 && base.compare(7, 4, ".sav") == 0 &&
-          base[5] >= '0' && base[5] <= '9' && base[6] >= '0' && base[6] <= '9') rtmods_event_load();
+    // Opening a save slot for writing: keep a copy of the previous main save as .pre (generic safety net,
+    // independent of any mod). Opening one for reading queues the runtime mods' 'on load' event.
+    size_t sl = h.find_last_of("/\\");
+    std::string base = sl == std::string::npos ? h : h.substr(sl + 1);
+    for (auto& c : base) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    // "rf4_s01.sav" .. "rf4_s20.sav" (rf4_sys.sav carries the slot list, not a save being loaded)
+    bool slotSave = base.size() == 11 && base.compare(0, 5, "rf4_s") == 0 && base.compare(7, 4, ".sav") == 0 &&
+                    base[5] >= '0' && base[5] <= '9' && base[6] >= '0' && base[6] <= '9';
+    if (slotSave && m && (m[0] == 'w' || m[0] == 'a' || strchr(m, '+'))) {
+      std::error_code ec;
+      if (std::filesystem::exists(h, ec)) std::filesystem::copy_file(h, h + ".pre", std::filesystem::copy_options::overwrite_existing, ec);
     }
+    if (slotSave && m && m[0] == 'r' && !strchr(m, '+')) rtmods_event_load();
     FILE* f = vfs_open(h, strchr(m, 'b') ? m : (std::string(m) + "b").c_str());
     if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing");
     return f;

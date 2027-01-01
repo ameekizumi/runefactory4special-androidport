@@ -379,3 +379,21 @@ Settings → **Diagnostics (mod development)** → **Developer test menus (＊)*
   companions 0/1 staying invisible until talked to after festivals / morning scenes.
 - Mod script log budget raised to 1200 lines; the verbose per-map-change companion log was removed so stage/restore
   diagnostics stay visible.
+
+
+#### Safe main save + mod overlay (0.10.36)
+
+- **Main save stays clean from the Party 4 mod:** before the game copies its barn array into the save buffer
+  (memcpy inside the save packer at `0x7e535`), the mod's script hook temporarily clears the party/staged bits
+  (`0x1a0`, `0x800`, `0x100000`) of the farm records of companions 3/4 and puts the barn bit (`0x4`) back, then
+  restores the live flags right after the copy. The main save therefore always holds only the game's native two
+  companions; the extra two stay normal barn monsters (usable when the mod is switched off). Companions 3/4 live
+  only in the mod's own save file (overlay).
+- **Generic pre-save backup:** whenever the game opens a slot save file for writing, the runtime copies the previous
+  file to `<slot>.sav.pre` first (independent of any mod). The generic `on load` event and this backup happen in the
+  runtime, not in mod code.
+- **Companion visibility fix reverted:** forced visibility pokes on map change / scene end were removed (they made the
+  engine skip loading the companion models, so all companions looked invisible until spoken to or fighting).
+- **Repaired save + overlay file:** `Download/rf4s-saves-fixed-20270101-1700.zip` (slot checksum valid; main party
+  Kuroku + Tara, Silpel & Onobi set back to normal barn flags `0x1005`) and
+  `Download/rf4s-mod-saves-fixed-20270101.txt` (mod overlay: companion 3 = Silpel 79/farm 5, companion 4 = Onobi 153/farm 7).
