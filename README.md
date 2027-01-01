@@ -366,3 +366,16 @@ Settings → **Diagnostics (mod development)** → **Developer test menus (＊)*
 - **Save load event fixed:** the runtime now recognises a save slot being opened for reading with the correct file name (`rf4_sNN.sav` is 11 characters, not 12) and logs `rtmods: save slot opened -> on load`; previously `on load:` never fired, so a mod could not restore its saved data after a game load.
 - **Mod-owned save data:** each mod has its own file `files/mod_saves/<mod id>.sav` with a `#!mod <mod id>` owner header; only the enabled mod with that id loads and writes it (another mod's file is refused, logged as `belongs to mod ... skipped`). `modvar()` / new alias `modsave()` are the script commands that ask the runtime (app storage layer) to store/load a mod's own data; the app only provides the storage, per-mod isolation, export and import (headers are restored on import). Saved values are kept untouched until a game save is actually loaded — a new run no longer wipes them before loading.
 - **Party mod updated (rf4_saves zip):** `update_roster` only forgets companion 3/4 when they were in the party in this session and then left; `on load:` restores saved companions; for a monster companion whose field actor is not spawned after load the script calls the game's own farm monster spawn pass (`0x1e4540` with the farm manager) once and retries on the next map change.
+
+
+#### Scene staging restore hardening (0.10.35)
+
+- Companion 3/4 scene staging no longer loses the companions: the staged snapshot stays valid until the companion is
+  really back in a party slot (`party_has(char)`), the restore tries the farm spawn pass for monsters when the field
+  actor is missing, and a tick fallback restores staged companions once the scene flag is cleared (or after 30 s).
+  Roster saving skips staged slots and waits 4 checks before forgetting a companion that left, so a scene can no
+  longer wipe the mod save data of companions 3/4.
+- After a scene ends and on every map change the visibility bit of all companions (slots 1..4) is set again, fixing
+  companions 0/1 staying invisible until talked to after festivals / morning scenes.
+- Mod script log budget raised to 1200 lines; the verbose per-map-change companion log was removed so stage/restore
+  diagnostics stay visible.

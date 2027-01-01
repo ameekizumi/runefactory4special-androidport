@@ -480,7 +480,7 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
       }
     }
     buf[k < sizeof buf ? k : sizeof buf - 1] = 0;
-    if (g_errlog < 200) { rlog("rtmod: %s", buf); g_errlog++; }
+    if (g_errlog < 1200) { rlog("rtmod: %s", buf); g_errlog++; }
     return 0;
   }
   return 0;
