@@ -428,6 +428,16 @@ i64 callBuiltin(const std::string& n, std::vector<Expr*>& a, Run& r) {
     for (int i = 0; i < 200; i++) if ((int)rd8(Recomp::BASE + 0xe98fc3u + (u64)i * 36) == mid) return i;
     return 200;
   }
+  if (n == "farmspecies") {  // farm slot of a monster species id: prefer one still marked as party companion, else first
+    int sp = (int)A(0), first = -1;
+    for (int i = 0; i < 200; i++) {
+      if ((int)rd8(Recomp::BASE + 0xe98fc4u + (u64)i * 36) != sp) continue;
+      if (first < 0) first = i;
+      u32 fl = (u32)rd32(Recomp::BASE + 0xe98fd0u + (u64)i * 36);
+      if (fl & 0x120u) return i;
+    }
+    return first >= 0 ? first : 200;
+  }
   if (n == "farmactor") {  // field actor pointer of the monster in barn slot fidx, or 0
     int fidx = (int)A(0); if (fidx < 0 || fidx > 199) return 0;
     i64 mg = rd64(Recomp::BASE + 0xe9abe0u);

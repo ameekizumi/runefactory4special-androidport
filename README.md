@@ -397,3 +397,18 @@ Settings → **Diagnostics (mod development)** → **Developer test menus (＊)*
 - **Repaired save + overlay file:** `Download/rf4s-saves-fixed-20270101-1700.zip` (slot checksum valid; main party
   Kuroku + Tara, Silpel & Onobi set back to normal barn flags `0x1005`) and
   `Download/rf4s-mod-saves-fixed-20270101.txt` (mod overlay: companion 3 = Silpel 79/farm 5, companion 4 = Onobi 153/farm 7).
+
+
+#### Mod save data never erased on transitions (0.10.37)
+
+- The mod save roster is no longer cleared when companion slots are empty for a moment. Saving, going to the title,
+  loading, menus and scenes clear the party arrays temporarily; the old debounce could still erase `pc3/pc4` during a
+  save > title > load test. Now the saved values are only replaced when a new companion really occupies that slot.
+- `farmspecies(species)` fallback: when a monster companion's barn index is not stored in its actor field (it was
+  saved as `pf=200`), the barn record is found by species id (preferring a record still marked as party). Fixes
+  companions that could not be restored after a load.
+- `restore_one` checks `party_has(char)` (any slot) instead of the exact slot, and skips a companion that the game
+  already restored, so pending restores finish and never land twice.
+- Repaired save + overlay for the reported save: `Download/rf4s-saves-fixed-20270101-1720.zip` (native party Silpel +
+  Tara; Kuroku and Onobi restored to normal barn flags) and `Download/rf4s-mod-saves-fixed-20270101-1720.txt`
+  (overlay: companion 3 = Kuroku 97/farm 0, companion 4 = Onobi 153/farm 7).
