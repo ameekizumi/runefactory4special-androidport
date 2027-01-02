@@ -94,6 +94,7 @@ void rtmods_load(const char* path);
 void rtmods_tick();
 void rtmods_event_recruit(int slot, int ch);
 void rtmods_event_load();
+void rtmods_event_save();
 void rtmods_modsaves(const char* dir);
 void rtmods_preload(Recomp& r, const char* path);  // before translate: script "hook" lines become code hooks
 void rtmods_flags(u32* on);

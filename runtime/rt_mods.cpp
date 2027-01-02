@@ -87,6 +87,7 @@ std::string g_savesDir;                 // folder with one save file per mod (fi
 std::string g_curMod;                   // mod that owns the running handler
 std::vector<std::string> g_activeMods;  // mod ids seen in the runtime file (#!mod lines)
 bool g_loadPending = false;             // a save slot file was opened for reading: fire 'on load' on the next tick
+bool g_savePending = false;             // a save slot file was written and closed: fire 'on save' on the next tick
 std::vector<ScriptHook> g_hooks;        // code hooks from the script's "hook <rva> [skip <rva>]" lines (registered before translate)
 Ctx* g_hookCtx = nullptr;               // registers of the running code hook
 bool g_hookSkip = false;                // script called skip(): jump to the hook's skip address
@@ -277,6 +278,7 @@ std::vector<Stmt*> parseBlock(Parser& P, const char* stop1, const char* stop2) {
       else if (hook == "input") h.kind = 4;
       else if (hook == "event") h.kind = 5;
       else if (hook == "load") h.kind = 6;
+      else if (hook == "save") h.kind = 8;
       else { P.err = true; break; }
       h.mod = P.mod;
       if (!P.eatOp(":")) { P.err = true; break; }
@@ -788,6 +790,7 @@ void rtmods_tick() {
   u64 p = actorAt(0);
   if (!p) return;
   if (g_loadPending) { g_loadPending = false; rlog("rtmods: save slot opened -> on load"); runHandlers(6); }  // save file was opened for reading: restored world
+  if (g_savePending) { g_savePending = false; rlog("rtmods: save slot written -> on save"); runHandlers(8); }
   g_frames++;
   u32 map = rd16(p + 0x54);
   if (!g_have_map || map != g_lastMap) {
@@ -833,3 +836,4 @@ void rtmods_event_recruit(int slot, int ch) {
 }
 
 void rtmods_event_load() { g_loadPending = true; }
+void rtmods_event_save() { g_savePending = true; }

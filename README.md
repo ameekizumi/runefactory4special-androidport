@@ -428,3 +428,14 @@ Settings → **Diagnostics (mod development)** → **Developer test menus (＊)*
   cache 512 data blocks (64 MB) / 192 metadata blocks.
 - Reminder: the diagnostic "Game code trace" (250 Hz thread sampling) should stay off for normal play; it costs CPU
   and jitter over a long session.
+
+
+#### Mod save snapshot on game save (0.10.40)
+
+- New generic runtime event `on save:` (fired on the next game tick after the game closes a slot save file it opened
+  for writing; detected in the runtime `fclose`, independent of any mod). Runtime mods also get `on load:` as before.
+- Party 4 mod script 0.10.44 uses `on save:` to record the actual contents of companion slots 3/4 at the moment the
+  player saves: companions sent back to the barn leave the slots empty, so the mod save file is emptied too and a
+  reload no longer brings back dismissed companions. Transient empty slots during save > title > load transitions
+  never touch the file because only a real game save writes the snapshot.
+- Reset helper: `Download/rf4s-mod-saves-reset-20270102.txt` (all zeros) to clear an old roster once.

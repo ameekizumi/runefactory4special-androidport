@@ -10,6 +10,7 @@
 #include <ctime>
 #include <filesystem>
 #include <mutex>
+#include <unordered_set>
 #include <thread>
 #ifdef _WIN32
 #define fseeko _fseeki64
@@ -141,6 +142,8 @@ static void* dynCast(void* p, int, void*, char* target, int isRef) {
   return nullptr;
 }
 
+static std::mutex g_saveFileM;
+static std::unordered_set<FILE*> g_saveFiles;  // slot save files opened for writing (on save event at close)
 void reg_crt() {
   // heap and memory
   DEF("malloc", [](size_t n) { void* p = galloc(n); memset(p, 0, n); return p; });  // zeroed: the game reads some fields it never set (its network check does)
@@ -220,16 +223,24 @@ void reg_crt() {
     // "rf4_s01.sav" .. "rf4_s20.sav" (rf4_sys.sav carries the slot list, not a save being loaded)
     bool slotSave = base.size() == 11 && base.compare(0, 5, "rf4_s") == 0 && base.compare(7, 4, ".sav") == 0 &&
                     base[5] >= '0' && base[5] <= '9' && base[6] >= '0' && base[6] <= '9';
-    if (slotSave && m && (m[0] == 'w' || m[0] == 'a' || strchr(m, '+'))) {
+    bool saveWrite = slotSave && m && (m[0] == 'w' || m[0] == 'a' || strchr(m, '+'));
+    if (saveWrite) {
       std::error_code ec;
       if (std::filesystem::exists(h, ec)) std::filesystem::copy_file(h, h + ".pre", std::filesystem::copy_options::overwrite_existing, ec);
     }
     if (slotSave && m && m[0] == 'r' && !strchr(m, '+')) rtmods_event_load();
     FILE* f = vfs_open(h, strchr(m, 'b') ? m : (std::string(m) + "b").c_str());
+    if (f && saveWrite) { std::lock_guard<std::mutex> l(g_saveFileM); g_saveFiles.insert(f); }
     if (cfg.trace) rlog("fopen %s %s -> %s", p, m, f ? "ok" : "missing");
     return f;
   });
-  DEF("fclose", [](FILE* f) { return vfs_close(f); });
+  DEF("fclose", [](FILE* f) {
+    bool wasSave = false;
+    { std::lock_guard<std::mutex> l(g_saveFileM); wasSave = g_saveFiles.erase(f) != 0; }
+    int r = vfs_close(f);
+    if (wasSave) rtmods_event_save();  // save slot finished writing: runtime mods get the 'on save' event next tick
+    return r;
+  });
   DEF("fread", [](void* b, size_t s, size_t n, FILE* f) { return s ? vfs_read(b, s * n, f) / s : 0; });
   DEF("fwrite", [](const void* b, size_t s, size_t n, FILE* f) { return s ? vfs_write(b, s * n, f) / s : 0; });
   DEF("fseek", [](FILE* f, int o, int w) -> int { return vfs_seek(f, o, w) ? 0 : -1; });
