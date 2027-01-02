@@ -37,6 +37,12 @@ static int clsOf(size_t n, size_t& sz) {
   sz = (size_t(1) << b) + k * step;
   return 4 + (b - 6) * 4 + (int)k;
 }
+static size_t classSize(int c) {
+  if (c <= 0) return 0;
+  if (c <= 4) return (size_t)c * 16;
+  int idx = c - 4, b = 6 + (idx - 1) / 4, k = (idx - 1) % 4 + 1;
+  return (size_t(1) << b) + (size_t)k * (size_t(1) << (b - 2));
+}
 void* galloc(size_t n, size_t align) {
   if (align > 16) {  // over-allocate; the header in front of the aligned block points back
     u8* p = (u8*)galloc(n + align + 32);
@@ -49,13 +55,30 @@ void* galloc(size_t n, size_t align) {
   int c = clsOf(n ? n : 1, sz);
   std::lock_guard<std::mutex> l(g_heap);
   if (!g_cur) { g_cur = (u8*)host_reserve(ARENA, ARENA_SIZE); g_end = g_cur + ARENA_SIZE; }
-  // Reuse the smallest free block of this class or the next larger ones: the game allocates and frees many
-  // short-lived objects of slightly different sizes and exact-class reuse let the arena grow to 1.2 GB and more
-  // (Android then reclaims/swaps pages, which makes long sessions slow).
+  // Reuse a free block of this class, or split a larger free block into this class plus a remaining free block.
+  // (Reusing a big block whole for a tiny allocation trapped hundreds of KB in a small block and let the arena grow
+  // to 1.5 GB; splitting keeps the memory usable.)
+  size_t need = classSize(c);
   for (int c2 = c; c2 < 200; c2++) {
     if (g_free[c2].empty()) continue;
-    void* p = g_free[c2].back(); g_free[c2].pop_back();
-    Hdr* h = ((Hdr*)p) - 1; h->size = n; h->cls = (u32)c2; h->magic = 0x6EA9;
+    void* p = g_free[c2].back();
+    size_t cap = classSize(c2);
+    if (c2 != c) {
+      if (cap < need + 16) continue;
+      size_t rem = cap - need - 16;
+      int rc = -1; size_t rcap = 0;
+      for (int q = c2; q >= 1; q--) { size_t qs = classSize(q); if (qs <= rem) { rc = q; rcap = qs; break; } }
+      if (rc < 1) {
+        if (cap - need <= 32) { g_free[c2].pop_back(); }
+        else continue;
+      } else {
+        g_free[c2].pop_back();
+        Hdr* rh = (Hdr*)((u8*)p + need);
+        rh->size = (u64)rcap; rh->cls = (u32)rc; rh->magic = 0x6EA9;
+        g_free[rc].push_back((void*)(rh + 1));
+      }
+    } else g_free[c2].pop_back();
+    Hdr* h = ((Hdr*)p) - 1; h->size = n; h->cls = (u32)c; h->magic = 0x6EA9;
     return p;
   }
   if (g_cur + sz + 16 > g_end) fatal("guest heap exhausted (%zu bytes requested)", n);
